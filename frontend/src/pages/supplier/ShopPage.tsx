@@ -9,6 +9,7 @@ import { PageHeader } from '../../components/PageHeader'
 import { PageLayout } from '../../components/PageLayout'
 import { TextField } from '../../components/TextField'
 import { api } from '../../lib/api'
+import { mediaUrl } from '../../lib/media'
 import { fieldErrorsOf, isApiError, useAppState } from '../../lib/app-state'
 import { formatDeliveryStatus, formatNumber, formatReceiptStatus } from '../../lib/format'
 import type { ApiOrder, ApiProduct } from '../../types/catalog'
@@ -127,6 +128,8 @@ function ProductForm({ product, onSaved }: { product: ApiProduct | null; onSaved
   const [unitPrice, setUnitPrice] = useState('')
   const [imageUrl, setImageUrl] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
+  const [formMessage, setFormMessage] = useState('')
+  const [uploading, setUploading] = useState(false)
   const [pending, setPending] = useState(false)
 
   useEffect(() => {
@@ -140,12 +143,30 @@ function ProductForm({ product, onSaved }: { product: ApiProduct | null; onSaved
     setUnitPrice(product?.priceTiers[0] ? String(product.priceTiers[0].unitPrice) : '')
     setImageUrl(product?.imageUrl ?? '')
     setErrors({})
+    setFormMessage('')
   }, [product])
+
+  async function handlePhoto(file: File | undefined) {
+    if (!file) return
+    setUploading(true)
+    setErrors((current) => ({ ...current, imageUrl: '' }))
+    try {
+      setImageUrl(await api.supplierUpload(file))
+    } catch (error) {
+      setErrors((current) => ({ ...current, imageUrl: isApiError(error) ? error.message : 'Photo could not be uploaded' }))
+    } finally {
+      setUploading(false)
+    }
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     setPending(true)
     setErrors({})
+    setFormMessage('')
+    // The form edits the first tier only; keep the product's other tiers so a save doesn't wipe them.
+    const firstTier = { minQty: Number(minQty), unitPrice: Number(unitPrice) }
+    const otherTiers = (product?.priceTiers.slice(1) ?? []).filter((tier) => tier.minQty !== firstTier.minQty)
     const body = {
       supplierId: product?.supplier.id ?? '',
       name: name.trim(),
@@ -155,7 +176,7 @@ function ProductForm({ product, onSaved }: { product: ApiProduct | null; onSaved
       unit: unit.trim(),
       retailPrice: Number(retailPrice),
       imageUrl: imageUrl || undefined,
-      priceTiers: [{ minQty: Number(minQty), unitPrice: Number(unitPrice) }],
+      priceTiers: [firstTier, ...otherTiers],
     }
     try {
       if (product) await api.updateSupplierProduct(product.id, body)
@@ -173,6 +194,7 @@ function ProductForm({ product, onSaved }: { product: ApiProduct | null; onSaved
       }
     } catch (error) {
       setErrors(fieldErrorsOf(error))
+      setFormMessage(isApiError(error) ? error.message : 'Could not save the product')
     } finally {
       setPending(false)
     }
@@ -182,6 +204,7 @@ function ProductForm({ product, onSaved }: { product: ApiProduct | null; onSaved
     <Card className="p-5 sm:p-6">
       <h2 className="font-serif text-2xl text-ink-950">{product ? 'Edit product' : 'New product'}</h2>
       <form className="mt-4 grid gap-4" onSubmit={handleSubmit}>
+        {formMessage && <p role="alert" className="text-sm text-danger">{formMessage}</p>}
         <TextField id="sp-name" label="Name" value={name} error={errors.name} onChange={(event) => setName(event.target.value)} />
         <TextField id="sp-description" label="Description" value={description} error={errors.description} onChange={(event) => setDescription(event.target.value)} />
         <TextField id="sp-category" label="Category" value={category} error={errors.category} onChange={(event) => setCategory(event.target.value)} />
@@ -192,18 +215,28 @@ function ProductForm({ product, onSaved }: { product: ApiProduct | null; onSaved
         <TextField id="sp-price" label="Wholesale unit price" type="number" min={0} step="0.01" value={unitPrice} error={errors['priceTiers.0.unitPrice']} onChange={(event) => setUnitPrice(event.target.value)} />
         <label className="block text-sm font-semibold text-ink-900">
           Photo
-          <input type="file" accept="image/jpeg,image/png,image/webp" className="mt-1.5 block w-full text-sm" onChange={(event) => void uploadPhoto(event.target.files?.[0], setImageUrl)} />
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="mt-1.5 block w-full text-sm"
+            onChange={(event) => void handlePhoto(event.target.files?.[0])}
+          />
+          <span className="mt-1 block text-xs font-normal text-ink-600">JPEG, PNG, or WebP, up to 5 MB.</span>
         </label>
-        <Button type="submit" disabled={pending}>{pending ? 'Saving…' : product ? 'Save product' : 'Add product'}</Button>
+        {uploading && <p className="text-sm text-ink-700">Uploading photo…</p>}
+        {errors.imageUrl && <p className="text-sm text-danger">{errors.imageUrl}</p>}
+        {imageUrl && !uploading && (
+          <div>
+            <img src={mediaUrl(imageUrl)} alt="" className="aspect-[4/3] w-full rounded-md object-cover" />
+            <button type="button" className="mt-2 text-sm font-semibold text-accent-800" onClick={() => setImageUrl('')}>Remove photo</button>
+          </div>
+        )}
+        <Button type="submit" disabled={pending || uploading}>{pending ? 'Saving…' : product ? 'Save product' : 'Add product'}</Button>
       </form>
     </Card>
   )
 }
 
-async function uploadPhoto(file: File | undefined, setImageUrl: (value: string) => void) {
-  if (!file) return
-  setImageUrl(await api.supplierUpload(file))
-}
 
 function OrderDesk() {
   const [orders, setOrders] = useState<ApiOrder[]>([])

@@ -3,14 +3,15 @@ import { Link } from 'react-router-dom'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { isApiError, useAppState } from '../../lib/app-state'
-import type { AdminDispute } from '../../types/catalog'
+import { formatDisputeDecision } from '../../lib/format'
+import type { AdminDispute, DisputeDecision } from '../../types/catalog'
 import { AdminFrame } from './AdminFrame'
 
 export function AdminDisputesPage() {
   return (
     <AdminFrame
       title="Disputes"
-      lede="Review a problem with delivery or the goods, then record the outcome."
+      lede="Review a problem with delivery or the goods, then decide it for the buyer or the supplier."
     >
       <DisputeManager />
     </AdminFrame>
@@ -49,11 +50,11 @@ function DisputeManager() {
     }
   }, [loadAdminDisputes])
 
-  async function handleResolve(id: string) {
+  async function handleResolve(id: string, decision: DisputeDecision) {
     setUpdating(id)
     setMessage('')
     try {
-      const resolved = await resolveDispute(id, outcomes[id] ?? '')
+      const resolved = await resolveDispute(id, decision, outcomes[id] ?? '')
       setDisputes((current) => current.map((item) => (item.id === id ? resolved : item)))
       setOutcomes((current) => ({ ...current, [id]: '' }))
     } catch (error) {
@@ -62,7 +63,7 @@ function DisputeManager() {
         return
       }
       const fields = isApiError(error) ? error.fieldErrors : undefined
-      setMessage(fields?.outcome || (isApiError(error) ? error.message : 'Could not resolve the dispute'))
+      setMessage(fields?.decision || fields?.outcome || (isApiError(error) ? error.message : 'Could not resolve the dispute'))
     } finally {
       setUpdating('')
     }
@@ -89,7 +90,7 @@ function DisputeManager() {
               <p className="mt-3 text-ink-800">{dispute.reason}</p>
               {dispute.status === 'open' ? (
                 <div className="mt-4">
-                  <label className="block text-sm font-semibold text-ink-900" htmlFor={`outcome-${dispute.id}`}>Outcome</label>
+                  <label className="block text-sm font-semibold text-ink-900" htmlFor={`outcome-${dispute.id}`}>Note (optional)</label>
                   <textarea
                     id={`outcome-${dispute.id}`}
                     value={outcomes[dispute.id] ?? ''}
@@ -97,12 +98,20 @@ function DisputeManager() {
                     className="mt-1.5 w-full rounded-md border border-ink-300 bg-white px-3 py-2 text-base text-ink-900"
                     onChange={(event) => setOutcomes((current) => ({ ...current, [dispute.id]: event.target.value }))}
                   />
-                  <Button className="mt-3" size="sm" disabled={updating === dispute.id} onClick={() => void handleResolve(dispute.id)}>
-                    {updating === dispute.id ? 'Saving…' : 'Resolve'}
-                  </Button>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button size="sm" disabled={updating === dispute.id} onClick={() => void handleResolve(dispute.id, 'buyer')}>
+                      {updating === dispute.id ? 'Saving…' : 'Resolve for the buyer'}
+                    </Button>
+                    <Button size="sm" variant="secondary" disabled={updating === dispute.id} onClick={() => void handleResolve(dispute.id, 'supplier')}>
+                      Resolve for the supplier
+                    </Button>
+                  </div>
                 </div>
               ) : (
-                <p className="mt-3 text-sm text-ink-700">Outcome: {dispute.outcome}</p>
+                <div className="mt-3 text-sm text-ink-700">
+                  <p className="font-semibold text-ink-900">{formatDisputeDecision(dispute.decision)}</p>
+                  {dispute.outcome && <p className="mt-1">Note: {dispute.outcome}</p>}
+                </div>
               )}
             </Card>
           </li>

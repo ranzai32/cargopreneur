@@ -30,6 +30,8 @@ services:
     build: ./frontend
     ports:
       - "8081:80"
+    depends_on:
+      - api
 
 volumes:
   pgdata:

@@ -34,6 +34,12 @@ export function daysUntil(isoDate: string, now = new Date()): number {
   return Math.ceil(diff / 86_400_000)
 }
 
+export function formatDisputeDecision(decision: 'buyer' | 'supplier' | '' | null | undefined): string {
+  if (decision === 'buyer') return "Resolved in the buyer's favour"
+  if (decision === 'supplier') return "Resolved in the supplier's favour"
+  return 'Resolved'
+}
+
 export function formatDeliveryStatus(status: 'pending' | 'shipped' | 'delivered' | null | undefined): string {
   if (status === 'shipped') return 'Shipped'
   if (status === 'delivered') return 'Delivered'

@@ -69,6 +69,8 @@ export type ApiReview = {
   createdAt: string
 }
 
+export type DisputeDecision = 'buyer' | 'supplier'
+
 export type ApiDispute = {
   id: string
   orderId: string
@@ -77,6 +79,7 @@ export type ApiDispute = {
   reason: string
   status: 'open' | 'resolved'
   outcome: string
+  decision: DisputeDecision | ''
   createdAt: string
   resolvedAt: string | null
 }

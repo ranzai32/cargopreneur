@@ -9,7 +9,7 @@ import { PageLayout } from '../components/PageLayout'
 import { SelectField } from '../components/TextField'
 import { TextField } from '../components/TextField'
 import { fieldErrorsOf, isApiError, useAppState } from '../lib/app-state'
-import { formatMoney } from '../lib/format'
+import { formatMoney, formatQuantity } from '../lib/format'
 import { mediaUrl } from '../lib/media'
 import type { ApiProduct, ProductPage } from '../types/catalog'
 
@@ -21,7 +21,6 @@ export function CreateOrderPage() {
   const [products, setProducts] = useState<ApiProduct[]>([])
   const [supplierId, setSupplierId] = useState('')
   const [productId, setProductId] = useState(requestedProduct)
-  const [moq, setMoq] = useState('100')
   const [deadline, setDeadline] = useState(defaultDeadline)
   const [quantity, setQuantity] = useState('10')
   const [message, setMessage] = useState('')
@@ -55,12 +54,7 @@ export function CreateOrderPage() {
     [products, supplierId],
   )
   const selected = supplierProducts.find((item) => item.id === productId)
-
-  useEffect(() => {
-    const selected = supplierProducts.find((item) => item.id === productId)
-    const firstTier = selected?.priceTiers[0]
-    if (firstTier) setMoq(String(firstTier.minQty))
-  }, [productId, supplierProducts])
+  const supplierMinimum = selected ? supplierMinimumOf(selected) : null
 
   function handleSupplierChange(nextSupplierId: string) {
     const nextProducts = productsForSupplier(products, nextSupplierId)
@@ -75,7 +69,6 @@ export function CreateOrderPage() {
     if (!supplierProducts.some((item) => item.id === productId)) {
       nextErrors.productId = 'Choose a product from this supplier'
     }
-    if (!Number(moq) || Number(moq) < 1) nextErrors.moq = 'Enter a minimum of at least 1'
     if (!deadline) nextErrors.deadline = 'Choose a deadline'
     if (!Number(quantity) || Number(quantity) < 1) nextErrors.quantity = 'Enter the quantity you need'
     setFieldErrors(nextErrors)
@@ -85,7 +78,6 @@ export function CreateOrderPage() {
     try {
       const created = await createOrder({
         productId,
-        moq: Number(moq),
         deadline,
         quantity: Number(quantity),
       })
@@ -103,7 +95,7 @@ export function CreateOrderPage() {
       <Container className="py-section">
         <PageHeader
           title="Start a pooled order"
-          lede="You set the product, the minimum, and your own quantity. The delivery address is the next step, and only after the pool reaches that minimum. OpenStreetMap suggests the street while you type."
+          lede="You pick the product and your own quantity. The minimum is set by the supplier. The delivery address is the next step, and only after the pool reaches that minimum. OpenStreetMap suggests the street while you type."
         />
         {!user ? (
           <Card className="mt-8 max-w-xl p-6">
@@ -130,7 +122,13 @@ export function CreateOrderPage() {
                   <option key={item.id} value={item.id}>{item.name}</option>
                 ))}
               </SelectField>
-              <TextField id="moq" label="Supplier minimum" type="number" min={1} value={moq} error={fieldErrors.moq} onChange={(event) => setMoq(event.target.value)} />
+              <div>
+                <p className="text-sm font-semibold text-ink-900">Supplier minimum</p>
+                <p id="moq" className="mt-1.5 rounded-md border border-ink-200 bg-ink-50 px-3 py-2 text-ink-800">
+                  {selected && supplierMinimum ? formatQuantity(supplierMinimum, selected.unit) : '—'}
+                </p>
+                <p className="mt-1 text-xs text-ink-600">Set by the supplier. The order is confirmed once the pool reaches it.</p>
+              </div>
               <TextField id="deadline" label="Deadline" type="date" value={deadline} error={fieldErrors.deadline} onChange={(event) => setDeadline(event.target.value)} />
               <TextField id="quantity" label="Your quantity" type="number" min={1} value={quantity} error={fieldErrors.quantity} onChange={(event) => setQuantity(event.target.value)} />
               <Button type="submit" disabled={pending}>{pending ? 'Creating…' : 'Create order'}</Button>
@@ -150,7 +148,7 @@ export function CreateOrderPage() {
               </ul>
             )}
             <ol className="mt-6 grid gap-3 text-sm text-ink-800">
-              <li>1. This page only records the pool: product, minimum, deadline, and your quantity.</li>
+              <li>1. This page only records the pool: product, deadline, and your quantity. The supplier's minimum applies.</li>
               <li>2. Other businesses can join while the order stays open.</li>
               <li>3. After the minimum is reached, checkout is a separate screen: line items, a saved address, a delivery method, and the total.</li>
               <li>4. The supplier marks the order delivered. You mark it received. The order is complete only after both.</li>
@@ -179,6 +177,11 @@ async function loadCatalog(loadProducts: (filters: { page: number; pageSize: num
     items.push(...next.items)
   }
   return items
+}
+
+function supplierMinimumOf(product: ApiProduct) {
+  if (product.priceTiers.length === 0) return null
+  return Math.min(...product.priceTiers.map((tier) => tier.minQty))
 }
 
 function suppliersFrom(products: ApiProduct[]) {

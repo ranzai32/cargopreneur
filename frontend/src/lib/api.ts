@@ -1,4 +1,4 @@
-import type { AdminDispute, ApiNotification, ApiOrder, ApiProduct, ApiReview, ApiSupplier, ApiUser, FieldErrors, ProductFilters, ProductPage } from '../types/catalog'
+import type { AdminDispute, DisputeDecision, ApiNotification, ApiOrder, ApiProduct, ApiReview, ApiSupplier, ApiUser, FieldErrors, ProductFilters, ProductPage } from '../types/catalog'
 
 export const apiBase = import.meta.env.VITE_API_URL ?? 'http://localhost:8080'
 export const exampleMode = import.meta.env.VITE_USE_MOCKS !== 'false'
@@ -42,7 +42,7 @@ export const api = {
   categories: () => request<Array<{ name: string; count: number }>>('/categories'),
   orders: (status?: string) => request<ApiOrder[]>(`/orders${status ? `?status=${status}` : ''}`),
   order: (id: string) => request<ApiOrder>(`/orders/${id}`),
-  createOrder: (body: { productId: string; moq: number; deadline: string; quantity: number }) =>
+  createOrder: (body: { productId: string; deadline: string; quantity: number }) =>
     request<ApiOrder>('/orders', { method: 'POST', body }),
   joinOrder: (id: string, quantity: number) =>
     request<ApiOrder>(`/orders/${id}/join`, { method: 'POST', body: { quantity } }),
@@ -91,8 +91,8 @@ export const api = {
   openDispute: (id: string, reason: string) =>
     request<ApiOrder>(`/orders/${id}/disputes`, { method: 'POST', body: { reason } }),
   adminDisputes: () => request<AdminDispute[]>('/admin/disputes'),
-  resolveDispute: (id: string, outcome: string) =>
-    request<AdminDispute>(`/admin/disputes/${id}/resolve`, { method: 'POST', body: { outcome } }),
+  resolveDispute: (id: string, decision: DisputeDecision, outcome: string) =>
+    request<AdminDispute>(`/admin/disputes/${id}/resolve`, { method: 'POST', body: { decision, outcome } }),
   shipParticipation: (id: string) => request<ApiOrder>(`/admin/participations/${id}/ship`, { method: 'POST' }),
   deliverParticipation: (id: string) => request<ApiOrder>(`/admin/participations/${id}/deliver`, { method: 'POST' }),
   notifications: () => request<ApiNotification[]>('/notifications'),
@@ -134,6 +134,11 @@ async function request<T>(path: string, init?: { method?: string; body?: unknown
     body: init?.body ? JSON.stringify(init.body) : undefined,
   })
   if (response.status === 204) return undefined as T
+  const isJson = (response.headers.get('content-type') ?? '').includes('application/json')
+  if (response.ok && !isJson) {
+    // A success without JSON means the request reached the web server instead of the API.
+    throw new ApiError(502, 'The server sent an unexpected response. Try again.')
+  }
   const payload = (await response.json().catch(() => null)) as {
     message?: string
     fieldErrors?: FieldErrors

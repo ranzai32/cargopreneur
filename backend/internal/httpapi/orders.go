@@ -24,7 +24,7 @@ type OrderStore interface {
 	DeliverParticipation(ctx context.Context, participationID uuid.UUID, viewerID *uuid.UUID) (domain.Order, error)
 	ReceiveOrder(ctx context.Context, orderID, userID uuid.UUID) (domain.Order, error)
 	OpenDispute(ctx context.Context, orderID, userID uuid.UUID, reason string) (domain.Order, error)
-	ResolveDispute(ctx context.Context, disputeID uuid.UUID, outcome string) (domain.AdminDispute, error)
+	ResolveDispute(ctx context.Context, disputeID uuid.UUID, decision, outcome string) (domain.AdminDispute, error)
 	ListDisputes(ctx context.Context) ([]domain.AdminDispute, error)
 }
 
