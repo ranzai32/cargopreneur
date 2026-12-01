@@ -60,9 +60,7 @@ Log out and back in. The supplier panel is at `/supplier`.
 
 ## Tests
 
-- Backend: `cd backend && go test ./...`, with no database needed.
-- End to end against the running stack: `node e2e/api-e2e.mjs` (Node 18+).
-- Test cases and manual scenarios: [docs/TEST_CASES.md](docs/TEST_CASES.md) and [docs/USER_ADMIN_SCENARIOS.md](docs/USER_ADMIN_SCENARIOS.md).
+Backend: `cd backend && go test ./...`, with no database needed.
 
 ## More
 
