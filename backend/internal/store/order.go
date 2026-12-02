@@ -114,6 +114,17 @@ func (s *Store) CreateOrder(ctx context.Context, input domain.NewOrder) (domain.
 		if err := lockVisibleProduct(ctx, tx, input.ProductID, input.IncludeUnverified); err != nil {
 			return nil, err
 		}
+		// The minimum comes from the supplier's lowest price tier, never from the buyer.
+		var minimum *int
+		if err := tx.QueryRow(ctx, `
+			SELECT MIN(min_qty) FROM price_tiers WHERE product_id = $1
+		`, input.ProductID).Scan(&minimum); err != nil {
+			return nil, fmt.Errorf("load supplier minimum: %w", err)
+		}
+		if minimum == nil || *minimum < 1 {
+			return nil, domain.ErrProductUnavailable
+		}
+		input.MOQ = *minimum
 		status := domain.OrderOpen
 		if input.Quantity >= input.MOQ {
 			status = domain.OrderConfirmed
@@ -825,7 +836,7 @@ func attachDisputes(ctx context.Context, db orderDB, orders []domain.Order) ([]d
 		return orders, nil
 	}
 	rows, err := db.Query(ctx, `
-		SELECT d.id, d.order_id, d.opened_by, u.business_name, d.reason, d.status, d.outcome, d.created_at, d.resolved_at
+		SELECT d.id, d.order_id, d.opened_by, u.business_name, d.reason, d.status, d.outcome, d.decision, d.created_at, d.resolved_at
 		FROM disputes d
 		JOIN users u ON u.id = d.opened_by
 		WHERE d.order_id = ANY($1)
@@ -838,7 +849,7 @@ func attachDisputes(ctx context.Context, db orderDB, orders []domain.Order) ([]d
 	for rows.Next() {
 		var orderID uuid.UUID
 		var dispute domain.Dispute
-		if err := rows.Scan(&dispute.ID, &orderID, &dispute.OpenedBy, &dispute.BusinessName, &dispute.Reason, &dispute.Status, &dispute.Outcome, &dispute.CreatedAt, &dispute.ResolvedAt); err != nil {
+		if err := rows.Scan(&dispute.ID, &orderID, &dispute.OpenedBy, &dispute.BusinessName, &dispute.Reason, &dispute.Status, &dispute.Outcome, &dispute.Decision, &dispute.CreatedAt, &dispute.ResolvedAt); err != nil {
 			return nil, fmt.Errorf("scan dispute: %w", err)
 		}
 		dispute.OrderID = orderID
@@ -928,7 +939,7 @@ func (s *Store) OpenDispute(ctx context.Context, orderID, userID uuid.UUID, reas
 	return order, nil
 }
 
-func (s *Store) ResolveDispute(ctx context.Context, disputeID uuid.UUID, outcome string) (domain.AdminDispute, error) {
+func (s *Store) ResolveDispute(ctx context.Context, disputeID uuid.UUID, decision, outcome string) (domain.AdminDispute, error) {
 	var dispute domain.AdminDispute
 	var denied error
 	err := s.withOrderTx(ctx, func(tx pgx.Tx) ([]domain.Notice, error) {
@@ -949,9 +960,9 @@ func (s *Store) ResolveDispute(ctx context.Context, disputeID uuid.UUID, outcome
 		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE disputes
-			SET status = 'resolved', outcome = $2, resolved_at = now()
+			SET status = 'resolved', decision = $2, outcome = $3, resolved_at = now()
 			WHERE id = $1
-		`, disputeID, outcome); err != nil {
+		`, disputeID, decision, outcome); err != nil {
 			return nil, fmt.Errorf("resolve dispute: %w", err)
 		}
 		loaded, err := selectAdminDispute(ctx, tx, disputeID)
@@ -976,7 +987,7 @@ func (s *Store) ResolveDispute(ctx context.Context, disputeID uuid.UUID, outcome
 
 func (s *Store) ListDisputes(ctx context.Context) ([]domain.AdminDispute, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT d.id, d.order_id, d.opened_by, u.business_name, d.reason, d.status, d.outcome, d.created_at, d.resolved_at,
+		SELECT d.id, d.order_id, d.opened_by, u.business_name, d.reason, d.status, d.outcome, d.decision, d.created_at, d.resolved_at,
 		       pr.name, o.status
 		FROM disputes d
 		JOIN users u ON u.id = d.opened_by
@@ -1004,7 +1015,7 @@ func (s *Store) ListDisputes(ctx context.Context) ([]domain.AdminDispute, error)
 
 func selectAdminDispute(ctx context.Context, db orderDB, id uuid.UUID) (domain.AdminDispute, error) {
 	row := db.QueryRow(ctx, `
-		SELECT d.id, d.order_id, d.opened_by, u.business_name, d.reason, d.status, d.outcome, d.created_at, d.resolved_at,
+		SELECT d.id, d.order_id, d.opened_by, u.business_name, d.reason, d.status, d.outcome, d.decision, d.created_at, d.resolved_at,
 		       pr.name, o.status
 		FROM disputes d
 		JOIN users u ON u.id = d.opened_by
@@ -1025,6 +1036,7 @@ func scanAdminDispute(row rowScanner) (domain.AdminDispute, error) {
 		&item.Reason,
 		&item.Status,
 		&item.Outcome,
+		&item.Decision,
 		&item.CreatedAt,
 		&item.ResolvedAt,
 		&item.ProductName,

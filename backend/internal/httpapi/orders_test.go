@@ -131,11 +131,10 @@ func TestCreateOrderConfirmsOrStaysOpen(t *testing.T) {
 
 	confirmed, _ := request(t, router, http.MethodPost, "/orders", map[string]any{
 		"productId": towelID.String(),
-		"moq":       10,
 		"deadline":  "2099-06-01T15:04:05Z",
-		"quantity":  10,
+		"quantity":  40,
 	}, cookie, http.StatusCreated)
-	if confirmed["status"] != domain.OrderConfirmed || intField(t, confirmed, "collectedQty") != 10 || intField(t, confirmed, "participantCount") != 1 || intField(t, confirmed, "yourQuantity") != 10 {
+	if confirmed["status"] != domain.OrderConfirmed || intField(t, confirmed, "moq") != 40 || intField(t, confirmed, "collectedQty") != 40 || intField(t, confirmed, "participantCount") != 1 || intField(t, confirmed, "yourQuantity") != 40 {
 		t.Fatalf("confirmed = %#v", confirmed)
 	}
 	assertOrderShape(t, confirmed)
@@ -144,13 +143,14 @@ func TestCreateOrderConfirmsOrStaysOpen(t *testing.T) {
 		t.Fatalf("deadline = %#v", confirmed["deadline"])
 	}
 
+	// A buyer-supplied minimum is ignored: the supplier's lowest tier (40) applies.
 	opened, _ := request(t, router, http.MethodPost, "/orders", map[string]any{
 		"productId": towelID.String(),
-		"moq":       10,
+		"moq":       1,
 		"deadline":  "2099-01-15",
 		"quantity":  4,
 	}, cookie, http.StatusCreated)
-	if opened["status"] != domain.OrderOpen || intField(t, opened, "collectedQty") != 4 || intField(t, opened, "yourQuantity") != 4 {
+	if opened["status"] != domain.OrderOpen || intField(t, opened, "moq") != 40 || intField(t, opened, "collectedQty") != 4 || intField(t, opened, "yourQuantity") != 4 {
 		t.Fatalf("open = %#v", opened)
 	}
 	openedDeadline, err := time.Parse(time.RFC3339, opened["deadline"].(string))
@@ -177,13 +177,13 @@ func TestCreateOrderRejectsInvalidFields(t *testing.T) {
 		t.Fatalf("message = %#v", body)
 	}
 	fields := body["fieldErrors"].(map[string]any)
-	if fields["productId"] != "Must be a valid id" || fields["moq"] != "Enter a minimum of at least 1" || fields["deadline"] != "Enter a valid date" || fields["quantity"] != "Enter the quantity you need" {
+	if fields["productId"] != "Must be a valid id" || fields["moq"] != nil || fields["deadline"] != "Enter a valid date" || fields["quantity"] != "Enter the quantity you need" {
 		t.Fatalf("fields = %#v", fields)
 	}
 
 	missing, _ := request(t, router, http.MethodPost, "/orders", map[string]any{}, cookie, http.StatusUnprocessableEntity)
 	missingFields := missing["fieldErrors"].(map[string]any)
-	for _, key := range []string{"productId", "moq", "deadline", "quantity"} {
+	for _, key := range []string{"productId", "deadline", "quantity"} {
 		if missingFields[key] == nil {
 			t.Fatalf("missing %s in %#v", key, missing)
 		}
@@ -194,7 +194,6 @@ func TestCreateOrderRejectsInvalidFields(t *testing.T) {
 
 	past, _ := request(t, router, http.MethodPost, "/orders", map[string]any{
 		"productId": towelID.String(),
-		"moq":       10,
 		"deadline":  "2020-01-01",
 		"quantity":  2,
 	}, cookie, http.StatusUnprocessableEntity)
@@ -211,7 +210,6 @@ func TestCreateOrderRejectsUnknownProducts(t *testing.T) {
 
 	unknown, _ := request(t, router, http.MethodPost, "/orders", map[string]any{
 		"productId": uuid.NewString(),
-		"moq":       10,
 		"deadline":  "2099-01-15",
 		"quantity":  2,
 	}, business, http.StatusBadRequest)
@@ -220,7 +218,6 @@ func TestCreateOrderRejectsUnknownProducts(t *testing.T) {
 	}
 	hidden, _ := request(t, router, http.MethodPost, "/orders", map[string]any{
 		"productId": bulbID.String(),
-		"moq":       10,
 		"deadline":  "2099-01-15",
 		"quantity":  2,
 	}, business, http.StatusBadRequest)
@@ -229,7 +226,6 @@ func TestCreateOrderRejectsUnknownProducts(t *testing.T) {
 	}
 	created, _ := request(t, router, http.MethodPost, "/orders", map[string]any{
 		"productId": bulbID.String(),
-		"moq":       10,
 		"deadline":  "2099-01-15",
 		"quantity":  2,
 	}, admin, http.StatusCreated)
@@ -247,8 +243,7 @@ func TestJoinOrderAggregatesAndRejects(t *testing.T) {
 	_, late := signedIn(t, users, tokens, domain.RoleBusiness, "join-late@harbor.example")
 
 	created, _ := request(t, router, http.MethodPost, "/orders", map[string]any{
-		"productId": towelID.String(),
-		"moq":       100,
+		"productId": mailerID.String(),
 		"deadline":  "2099-01-15",
 		"quantity":  40,
 	}, creator, http.StatusCreated)
@@ -401,7 +396,6 @@ func TestOrderWritesRequireAuth(t *testing.T) {
 	router, _ := orderRouter(newMemOrders(), newFakeUsers())
 	request(t, router, http.MethodPost, "/orders", map[string]any{
 		"productId": towelID.String(),
-		"moq":       10,
 		"deadline":  "2099-01-15",
 		"quantity":  1,
 	}, nil, http.StatusUnauthorized)
@@ -581,6 +575,7 @@ type storedDispute struct {
 	reason       string
 	status       string
 	outcome      string
+	decision     string
 	createdAt    time.Time
 	resolvedAt   *time.Time
 }
@@ -660,9 +655,15 @@ func (m *memOrders) FindOrder(ctx context.Context, id uuid.UUID, viewerID *uuid.
 func (m *memOrders) CreateOrder(ctx context.Context, input domain.NewOrder) (domain.Order, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.visibleProduct(input.ProductID, input.IncludeUnverified); !ok {
+	product, ok := m.visibleProduct(input.ProductID, input.IncludeUnverified)
+	if !ok {
 		return domain.Order{}, domain.ErrProductUnavailable
 	}
+	minimum, ok := domain.SupplierMinimum(product.PriceTiers)
+	if !ok {
+		return domain.Order{}, domain.ErrProductUnavailable
+	}
+	input.MOQ = minimum
 	status := domain.OrderOpen
 	if input.Quantity >= input.MOQ {
 		status = domain.OrderConfirmed
@@ -920,6 +921,7 @@ func (m *memOrders) view(order *storedOrder, viewerID *uuid.UUID) (domain.Order,
 			Reason:       dispute.reason,
 			Status:       dispute.status,
 			Outcome:      dispute.outcome,
+			Decision:     dispute.decision,
 			CreatedAt:    dispute.createdAt,
 			ResolvedAt:   dispute.resolvedAt,
 		})
@@ -1030,7 +1032,7 @@ func (m *memOrders) OpenDispute(ctx context.Context, orderID, userID uuid.UUID, 
 	return m.view(order, &userID)
 }
 
-func (m *memOrders) ResolveDispute(ctx context.Context, disputeID uuid.UUID, outcome string) (domain.AdminDispute, error) {
+func (m *memOrders) ResolveDispute(ctx context.Context, disputeID uuid.UUID, decision, outcome string) (domain.AdminDispute, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i := range m.disputes {
@@ -1043,6 +1045,7 @@ func (m *memOrders) ResolveDispute(ctx context.Context, disputeID uuid.UUID, out
 		now := time.Now().UTC()
 		m.disputes[i].status = domain.DisputeResolved
 		m.disputes[i].outcome = outcome
+		m.disputes[i].decision = decision
 		m.disputes[i].resolvedAt = &now
 		order := m.find(m.disputes[i].orderID)
 		productName := ""
@@ -1067,6 +1070,7 @@ func (m *memOrders) ResolveDispute(ctx context.Context, disputeID uuid.UUID, out
 				Reason:       m.disputes[i].reason,
 				Status:       m.disputes[i].status,
 				Outcome:      m.disputes[i].outcome,
+				Decision:     m.disputes[i].decision,
 				CreatedAt:    m.disputes[i].createdAt,
 				ResolvedAt:   m.disputes[i].resolvedAt,
 			},
@@ -1100,6 +1104,7 @@ func (m *memOrders) ListDisputes(context.Context) ([]domain.AdminDispute, error)
 				Reason:       dispute.reason,
 				Status:       dispute.status,
 				Outcome:      dispute.outcome,
+				Decision:     dispute.decision,
 				CreatedAt:    dispute.createdAt,
 				ResolvedAt:   dispute.resolvedAt,
 			},
@@ -1253,15 +1258,20 @@ func TestOpenAndResolveDispute(t *testing.T) {
 	}
 
 	disputeID := rows[0].(map[string]any)["id"].(string)
-	blank, _ := request(t, router, http.MethodPost, "/admin/disputes/"+disputeID+"/resolve", map[string]any{"outcome": "  "}, adminCookie, http.StatusUnprocessableEntity)
-	if blank["fieldErrors"].(map[string]any)["outcome"] != "Record the outcome" {
+	blank, _ := request(t, router, http.MethodPost, "/admin/disputes/"+disputeID+"/resolve", map[string]any{"outcome": "Replacement sent"}, adminCookie, http.StatusUnprocessableEntity)
+	if blank["fieldErrors"].(map[string]any)["decision"] != "Choose who the dispute is resolved for" {
 		t.Fatalf("blank = %#v", blank)
 	}
-	resolved, _ := request(t, router, http.MethodPost, "/admin/disputes/"+disputeID+"/resolve", map[string]any{"outcome": "  Replacement sent  "}, adminCookie, http.StatusOK)
-	if resolved["status"] != domain.DisputeResolved || resolved["outcome"] != "Replacement sent" || resolved["productName"] == "" {
+	request(t, router, http.MethodPost, "/admin/disputes/"+disputeID+"/resolve", map[string]any{"decision": "nobody"}, adminCookie, http.StatusUnprocessableEntity)
+	resolved, _ := request(t, router, http.MethodPost, "/admin/disputes/"+disputeID+"/resolve", map[string]any{"decision": "buyer", "outcome": "  Refund issued  "}, adminCookie, http.StatusOK)
+	if resolved["status"] != domain.DisputeResolved || resolved["decision"] != domain.DecisionBuyer || resolved["outcome"] != "Refund issued" || resolved["productName"] == "" {
 		t.Fatalf("resolved = %#v", resolved)
 	}
-	repeat, _ := request(t, router, http.MethodPost, "/admin/disputes/"+disputeID+"/resolve", map[string]any{"outcome": "Again"}, adminCookie, http.StatusBadRequest)
+	buyerView, _ := request(t, router, http.MethodGet, "/orders/"+confirmedID.String(), nil, payerCookie, http.StatusOK)
+	if buyerView["disputes"].([]any)[0].(map[string]any)["decision"] != domain.DecisionBuyer {
+		t.Fatalf("buyer view = %#v", buyerView["disputes"])
+	}
+	repeat, _ := request(t, router, http.MethodPost, "/admin/disputes/"+disputeID+"/resolve", map[string]any{"decision": "supplier"}, adminCookie, http.StatusBadRequest)
 	if repeat["message"] != "This dispute is already resolved" {
 		t.Fatalf("repeat = %#v", repeat)
 	}

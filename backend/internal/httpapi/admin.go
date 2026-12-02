@@ -176,13 +176,13 @@ func (h AdminHandler) ResolveDispute(w http.ResponseWriter, r *http.Request) {
 	if err := decodeJSON(w, r, &body); err != nil {
 		return
 	}
-	outcome, fieldErrors := domain.ParseDisputeOutcome(body.Outcome)
+	decision, outcome, fieldErrors := domain.ParseDisputeResolution(body)
 	if len(fieldErrors) > 0 {
 		writeValidation(w, fieldErrors)
 		return
 	}
 	ctx := domain.WithNoticeLog(r.Context())
-	dispute, err := h.orders.ResolveDispute(ctx, id, outcome)
+	dispute, err := h.orders.ResolveDispute(ctx, id, decision, outcome)
 	dispatchNotices(ctx, h.notifier)
 	if errors.Is(err, domain.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "Dispute not found", nil)

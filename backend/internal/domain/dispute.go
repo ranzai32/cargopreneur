@@ -11,6 +11,10 @@ const (
 	DisputeOpen     = "open"
 	DisputeResolved = "resolved"
 
+	// Who a resolved dispute was decided for.
+	DecisionBuyer    = "buyer"
+	DecisionSupplier = "supplier"
+
 	minDisputeLength = 8
 	maxDisputeLength = 500
 )
@@ -23,6 +27,7 @@ type Dispute struct {
 	Reason       string
 	Status       string
 	Outcome      string
+	Decision     string
 	CreatedAt    time.Time
 	ResolvedAt   *time.Time
 }
@@ -35,6 +40,7 @@ type DisputeJSON struct {
 	Reason       string     `json:"reason"`
 	Status       string     `json:"status"`
 	Outcome      string     `json:"outcome"`
+	Decision     string     `json:"decision"`
 	CreatedAt    time.Time  `json:"createdAt"`
 	ResolvedAt   *time.Time `json:"resolvedAt"`
 }
@@ -56,7 +62,8 @@ type OpenDisputeBody struct {
 }
 
 type ResolveDisputeBody struct {
-	Outcome string `json:"outcome"`
+	Decision string `json:"decision"`
+	Outcome  string `json:"outcome"`
 }
 
 func (d Dispute) JSON() DisputeJSON {
@@ -73,6 +80,7 @@ func (d Dispute) JSON() DisputeJSON {
 		Reason:       d.Reason,
 		Status:       d.Status,
 		Outcome:      d.Outcome,
+		Decision:     d.Decision,
 		CreatedAt:    d.CreatedAt.UTC(),
 		ResolvedAt:   resolved,
 	}
@@ -109,13 +117,20 @@ func ParseDisputeReason(raw string) (string, map[string]string) {
 	return reason, nil
 }
 
-func ParseDisputeOutcome(raw string) (string, map[string]string) {
-	outcome := strings.TrimSpace(raw)
-	if outcome == "" {
-		return "", map[string]string{"outcome": "Record the outcome"}
+// ParseDisputeResolution checks an admin's ruling: who the dispute is decided
+// for (the buyer who opened it, or the supplier) and an optional note.
+func ParseDisputeResolution(body ResolveDisputeBody) (string, string, map[string]string) {
+	errs := map[string]string{}
+	decision := strings.TrimSpace(body.Decision)
+	if decision != DecisionBuyer && decision != DecisionSupplier {
+		errs["decision"] = "Choose who the dispute is resolved for"
 	}
+	outcome := strings.TrimSpace(body.Outcome)
 	if len([]rune(outcome)) > maxDisputeLength {
-		return "", map[string]string{"outcome": "Use at most 500 characters"}
+		errs["outcome"] = "Use at most 500 characters"
 	}
-	return outcome, nil
+	if len(errs) > 0 {
+		return "", "", errs
+	}
+	return decision, outcome, nil
 }

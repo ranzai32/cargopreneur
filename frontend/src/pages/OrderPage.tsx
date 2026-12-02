@@ -8,7 +8,7 @@ import { ProgressBar } from '../components/ProgressBar'
 import { StatusBadge } from './OrdersPage'
 import { fieldErrorsOf, isApiError, useAppState } from '../lib/app-state'
 import { quoteQuantity } from '../lib/pricing'
-import { daysUntil, formatDaysLeft, formatDeliveryStatus, formatMoney, formatNumber, formatQuantity, formatReceiptStatus } from '../lib/format'
+import { daysUntil, formatDaysLeft, formatDeliveryStatus, formatMoney, formatNumber, formatQuantity, formatReceiptStatus, formatDisputeDecision } from '../lib/format'
 import { mediaUrl } from '../lib/media'
 import type { ApiOrder } from '../types/catalog'
 
@@ -223,9 +223,9 @@ export function OrderPage() {
           <ul className="mt-4 grid gap-3">
             {(order.disputes ?? []).map((dispute) => (
               <li key={dispute.id} className="rounded-md border border-ink-200 p-3">
-                <p className="text-sm font-semibold text-ink-900">{dispute.businessName || 'A business'} · {dispute.status === 'open' ? 'Open' : 'Resolved'}</p>
+                <p className="text-sm font-semibold text-ink-900">{dispute.businessName || 'A business'} · {dispute.status === 'open' ? 'Open' : formatDisputeDecision(dispute.decision)}</p>
                 <p className="mt-1 text-sm text-ink-800">{dispute.reason}</p>
-                {dispute.outcome && <p className="mt-2 text-sm text-ink-700">Outcome: {dispute.outcome}</p>}
+                {dispute.outcome && <p className="mt-2 text-sm text-ink-700">Note: {dispute.outcome}</p>}
               </li>
             ))}
           </ul>

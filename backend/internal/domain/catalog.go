@@ -253,3 +253,19 @@ func LowestUnitPrice(tiers []PriceTier) (float64, bool) {
 	}
 	return lowest, true
 }
+
+// SupplierMinimum is the smallest quantity the supplier sells the product at:
+// the minQty of its lowest price tier. A pooled order for the product needs at
+// least this much before it is confirmed.
+func SupplierMinimum(tiers []PriceTier) (int, bool) {
+	if len(tiers) == 0 {
+		return 0, false
+	}
+	minimum := tiers[0].MinQty
+	for _, tier := range tiers[1:] {
+		if tier.MinQty < minimum {
+			minimum = tier.MinQty
+		}
+	}
+	return minimum, minimum > 0
+}

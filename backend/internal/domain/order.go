@@ -119,9 +119,11 @@ type NewOrder struct {
 	IncludeUnverified bool
 }
 
+// CreateOrderBody is what a buyer sends to start a pool. The minimum order
+// quantity is not part of it: the supplier sets that through the product's
+// price tiers, so any "moq" field in the request is ignored.
 type CreateOrderBody struct {
 	ProductID string          `json:"productId"`
-	MOQ       json.RawMessage `json:"moq"`
 	Deadline  string          `json:"deadline"`
 	Quantity  json.RawMessage `json:"quantity"`
 }
@@ -224,12 +226,6 @@ func ParseCreateOrder(body CreateOrderBody, now time.Time) (NewOrder, map[string
 		errs["productId"] = "Must be a valid id"
 	} else {
 		input.ProductID = productID
-	}
-	moq, ok := parsePositiveInt(body.MOQ)
-	if !ok {
-		errs["moq"] = "Enter a minimum of at least 1"
-	} else {
-		input.MOQ = moq
 	}
 	deadline, message := parseDeadline(body.Deadline, now)
 	if message != "" {

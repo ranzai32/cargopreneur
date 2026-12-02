@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { exampleCategories, exampleProducts, exampleSuppliers, initialExampleOrders } from '../data/exampleCatalog'
-import type { AdminDispute, ApiNotification, ApiOrder, ApiProduct, ApiSupplier, ApiUser, FieldErrors, NotificationKind, ProductFilters, ProductPage } from '../types/catalog'
+import type { AdminDispute, DisputeDecision, ApiNotification, ApiOrder, ApiProduct, ApiSupplier, ApiUser, FieldErrors, NotificationKind, ProductFilters, ProductPage } from '../types/catalog'
 import { ApiError, api, exampleMode } from './api'
 import { deliveryChoice } from './delivery'
 import type { ProfileInput } from './api'
@@ -52,7 +52,7 @@ type AppState = {
   loadCategories: () => Promise<Array<{ name: string; count: number }>>
   loadOrders: (status?: string) => Promise<ApiOrder[]>
   loadOrder: (id: string) => Promise<ApiOrder>
-  createOrder: (input: { productId: string; moq: number; deadline: string; quantity: number }) => Promise<ApiOrder>
+  createOrder: (input: { productId: string; deadline: string; quantity: number }) => Promise<ApiOrder>
   joinOrder: (id: string, quantity: number) => Promise<ApiOrder>
   pay: (id: string, input: { shippingAddress: string; deliveryMethod: string }) => Promise<ApiOrder>
   receiveOrder: (id: string) => Promise<ApiOrder>
@@ -64,7 +64,7 @@ type AppState = {
   cancelOrder: (id: string) => Promise<ApiOrder>
   openDispute: (orderId: string, reason: string) => Promise<ApiOrder>
   loadAdminDisputes: () => Promise<AdminDispute[]>
-  resolveDispute: (id: string, outcome: string) => Promise<AdminDispute>
+  resolveDispute: (id: string, decision: DisputeDecision, outcome: string) => Promise<AdminDispute>
   shipParticipation: (id: string) => Promise<ApiOrder>
   deliverParticipation: (id: string) => Promise<ApiOrder>
   loadNotifications: () => Promise<ApiNotification[]>
@@ -208,10 +208,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       if (!exampleMode) return api.createOrder(input)
       const product = exampleProducts.find((item) => item.id === input.productId)
       if (!product) throw new ApiError(400, 'Choose a product', { productId: 'Choose a product from the catalog' })
+      const moq = product.priceTiers.length > 0 ? Math.min(...product.priceTiers.map((tier) => tier.minQty)) : 1
       const created: ApiOrder = {
         id: crypto.randomUUID(),
-        status: input.quantity >= input.moq ? 'confirmed' : 'open',
-        moq: input.moq,
+        status: input.quantity >= moq ? 'confirmed' : 'open',
+        moq,
         deadline: new Date(`${input.deadline}T23:59:59`).toISOString(),
         createdAt: new Date().toISOString(),
         collectedQty: input.quantity,
@@ -436,6 +437,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             reason: trimmed,
             status: 'open',
             outcome: '',
+            decision: '',
             createdAt: new Date().toISOString(),
             resolvedAt: null,
           },
@@ -454,11 +456,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         orderStatus: order.status,
       })))
     },
-    async resolveDispute(id, outcome) {
+    async resolveDispute(id, decision, outcome) {
       if (user?.role !== 'admin') throw new ApiError(403, 'You do not have access to this')
       const trimmed = outcome.trim()
-      if (!trimmed) throw new ApiError(422, 'Check the highlighted fields', { outcome: 'Record the outcome' })
-      if (!exampleMode) return api.resolveDispute(id, trimmed)
+      if (!exampleMode) return api.resolveDispute(id, decision, trimmed)
       const current = orders.find((item) => (item.disputes ?? []).some((dispute) => dispute.id === id))
       if (!current) throw new ApiError(404, 'Dispute not found')
       const existing = (current.disputes ?? []).find((dispute) => dispute.id === id)
@@ -466,6 +467,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       const resolved: AdminDispute = {
         ...existing,
         status: 'resolved',
+        decision,
         outcome: trimmed,
         resolvedAt: new Date().toISOString(),
         productName: current.product.name,
