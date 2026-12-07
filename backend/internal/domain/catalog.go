@@ -60,6 +60,10 @@ type Supplier struct {
 	ProductCount int
 	Rating       float64
 	ReviewCount  int
+	// Disputes on this supplier's orders that an admin decided, and how many
+	// of those went in the buyer's favour.
+	DisputesResolved int
+	DisputesLost     int
 }
 
 type Category struct {
@@ -96,14 +100,16 @@ type ProductJSON struct {
 }
 
 type SupplierJSON struct {
-	ID           uuid.UUID `json:"id"`
-	Name         string    `json:"name"`
-	Description  string    `json:"description"`
-	Region       string    `json:"region"`
-	IsVerified   bool      `json:"isVerified"`
-	ProductCount int       `json:"productCount"`
-	Rating       float64   `json:"rating"`
-	ReviewCount  int       `json:"reviewCount"`
+	ID               uuid.UUID `json:"id"`
+	Name             string    `json:"name"`
+	Description      string    `json:"description"`
+	Region           string    `json:"region"`
+	IsVerified       bool      `json:"isVerified"`
+	ProductCount     int       `json:"productCount"`
+	Rating           float64   `json:"rating"`
+	ReviewCount      int       `json:"reviewCount"`
+	DisputesResolved int       `json:"disputesResolved"`
+	DisputesLost     int       `json:"disputesLost"`
 }
 
 type ProductQuery struct {
@@ -165,14 +171,16 @@ func (p Product) JSON() ProductJSON {
 
 func (s Supplier) JSON() SupplierJSON {
 	return SupplierJSON{
-		ID:           s.ID,
-		Name:         s.Name,
-		Description:  s.Description,
-		Region:       s.Region,
-		IsVerified:   s.IsVerified,
-		ProductCount: s.ProductCount,
-		Rating:       s.Rating,
-		ReviewCount:  s.ReviewCount,
+		ID:               s.ID,
+		Name:             s.Name,
+		Description:      s.Description,
+		Region:           s.Region,
+		IsVerified:       s.IsVerified,
+		ProductCount:     s.ProductCount,
+		Rating:           s.Rating,
+		ReviewCount:      s.ReviewCount,
+		DisputesResolved: s.DisputesResolved,
+		DisputesLost:     s.DisputesLost,
 	}
 }
 

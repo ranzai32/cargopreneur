@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { isApiError, useAppState } from '../../lib/app-state'
-import { formatDeliveryStatus, formatNumber, formatReceiptStatus } from '../../lib/format'
+import { formatDeliveryStatus, formatMoney, formatNumber, formatReceiptStatus } from '../../lib/format'
 import type { ApiOrder } from '../../types/catalog'
 import { StatusBadge } from '../OrdersPage'
 import { AdminFrame } from './AdminFrame'
@@ -111,6 +111,8 @@ function OrderManager() {
                             {participant.shippingAddress ? ` · ${participant.shippingAddress}` : ''}
                             {` · ${participant.paymentStatus === 'paid' ? 'Paid' : 'Unpaid'}`}
                             {` · Supplier: ${formatDeliveryStatus(participant.deliveryStatus)} · Buyer: ${formatReceiptStatus(participant.receiptStatus)}`}
+                            {participant.autoReceived ? ' (automatic)' : ''}
+                            {(participant.refundedAmount ?? 0) > 0 ? ` · Refunded ${formatMoney(participant.refundedAmount ?? 0)}` : ''}
                           </p>
                         </li>
                       )

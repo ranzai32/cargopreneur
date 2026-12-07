@@ -40,6 +40,25 @@ export function formatDisputeDecision(decision: 'buyer' | 'supplier' | '' | null
   return 'Resolved'
 }
 
+export const disputeCategories = [
+  { value: 'damaged', label: 'Goods arrived damaged' },
+  { value: 'short', label: 'Fewer units than paid for' },
+  { value: 'wrong_item', label: 'Wrong product' },
+  { value: 'not_delivered', label: 'Never arrived' },
+  { value: 'other', label: 'Something else' },
+] as const
+
+export function formatDisputeCategory(category: string | null | undefined): string {
+  return disputeCategories.find((item) => item.value === category)?.label ?? 'Something else'
+}
+
+/** One short status line for a dispute, as buyers, suppliers and admins see it. */
+export function formatDisputeStatus(dispute: { status: string; decision: string; supplierResponse?: string }): string {
+  if (dispute.status === 'withdrawn') return 'Withdrawn by the buyer'
+  if (dispute.status === 'resolved') return formatDisputeDecision(dispute.decision as 'buyer' | 'supplier' | '')
+  return dispute.supplierResponse ? 'Open · supplier responded' : 'Open · waiting for the supplier'
+}
+
 export function formatDeliveryStatus(status: 'pending' | 'shipped' | 'delivered' | null | undefined): string {
   if (status === 'shipped') return 'Shipped'
   if (status === 'delivered') return 'Delivered'
@@ -74,7 +93,13 @@ export function formatNotification(kind: NotificationKind, productName: string):
     case 'dispute_opened':
       return `A dispute was opened on the ${productName} order.`
     case 'dispute_resolved':
-      return `Your dispute on the ${productName} order was resolved.`
+      return `A dispute on the ${productName} order was decided.`
+    case 'dispute_responded':
+      return `The supplier responded to the dispute on the ${productName} order.`
+    case 'dispute_withdrawn':
+      return `The buyer withdrew a dispute on the ${productName} order.`
+    case 'receipt_auto_confirmed':
+      return `Receipt of your ${productName} order was confirmed automatically, 7 days after delivery.`
   }
 }
 

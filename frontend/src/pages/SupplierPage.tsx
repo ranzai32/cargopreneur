@@ -62,6 +62,11 @@ export function SupplierPage() {
               <p className="mt-2">
                 <RatingLink to={`/suppliers/${supplier.id}/reviews`} rating={supplier.rating} count={supplier.reviewCount} />
               </p>
+              <p className="mt-1 text-sm text-ink-700">
+                {supplier.disputesResolved
+                  ? `Disputes: ${supplier.disputesLost ?? 0} of ${supplier.disputesResolved} decided in the buyer's favour`
+                  : 'No decided disputes'}
+              </p>
               {supplier.description && <p className="mt-4 max-w-2xl text-ink-800">{supplier.description}</p>}
               <h2 className="mt-8 font-serif text-2xl text-ink-950">Catalog</h2>
               <ul className="mt-4 grid gap-4 sm:grid-cols-2">

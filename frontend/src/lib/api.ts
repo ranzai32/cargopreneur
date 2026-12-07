@@ -1,4 +1,4 @@
-import type { AdminDispute, DisputeDecision, ApiNotification, ApiOrder, ApiProduct, ApiReview, ApiSupplier, ApiUser, FieldErrors, ProductFilters, ProductPage } from '../types/catalog'
+import type { AdminDispute, DisputeDetail, OpenDisputeInput, ResolveDisputeInput, ApiNotification, ApiOrder, ApiProduct, ApiReview, ApiSupplier, ApiUser, FieldErrors, ProductFilters, ProductPage } from '../types/catalog'
 
 export const apiBase = resolveApiBase(import.meta.env.VITE_API_URL ?? 'http://localhost:8080')
 
@@ -105,11 +105,17 @@ export const api = {
   }) => request<ApiProduct>('/admin/products', { method: 'POST', body }),
   adminOrders: () => request<ApiOrder[]>('/admin/orders'),
   cancelOrder: (id: string) => request<ApiOrder>(`/admin/orders/${id}/cancel`, { method: 'POST' }),
-  openDispute: (id: string, reason: string) =>
-    request<ApiOrder>(`/orders/${id}/disputes`, { method: 'POST', body: { reason } }),
+  openDispute: (id: string, body: OpenDisputeInput) =>
+    request<ApiOrder>(`/orders/${id}/disputes`, { method: 'POST', body }),
+  withdrawDispute: (id: string) => request<ApiOrder>(`/disputes/${id}/withdraw`, { method: 'POST' }),
+  supplierDisputes: () => request<DisputeDetail[]>('/supplier/disputes'),
+  respondToDispute: (id: string, body: { response: string; photos: string[] }) =>
+    request<DisputeDetail>(`/supplier/disputes/${id}/respond`, { method: 'POST', body }),
   adminDisputes: () => request<AdminDispute[]>('/admin/disputes'),
-  resolveDispute: (id: string, decision: DisputeDecision, outcome: string) =>
-    request<AdminDispute>(`/admin/disputes/${id}/resolve`, { method: 'POST', body: { decision, outcome } }),
+  resolveDispute: (id: string, body: ResolveDisputeInput) =>
+    request<AdminDispute>(`/admin/disputes/${id}/resolve`, { method: 'POST', body }),
+  /** Photo upload for any signed-in user, e.g. dispute evidence. */
+  uploadEvidence: (file: File) => uploadFile('/me/uploads', file),
   shipParticipation: (id: string) => request<ApiOrder>(`/admin/participations/${id}/ship`, { method: 'POST' }),
   deliverParticipation: (id: string) => request<ApiOrder>(`/admin/participations/${id}/deliver`, { method: 'POST' }),
   notifications: () => request<ApiNotification[]>('/notifications'),

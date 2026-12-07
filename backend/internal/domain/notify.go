@@ -16,6 +16,12 @@ const (
 	NoticeShipmentDelivered = "shipment_delivered"
 	NoticeDisputeOpened     = "dispute_opened"
 	NoticeDisputeResolved   = "dispute_resolved"
+	// The supplier answered a dispute.
+	NoticeDisputeResponded = "dispute_responded"
+	// The buyer withdrew a dispute.
+	NoticeDisputeWithdrawn = "dispute_withdrawn"
+	// Receipt was confirmed for the buyer after AutoReceiptAfter.
+	NoticeReceiptAutoConfirmed = "receipt_auto_confirmed"
 )
 
 type Notice struct {

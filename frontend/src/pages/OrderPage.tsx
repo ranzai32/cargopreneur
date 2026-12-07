@@ -8,21 +8,21 @@ import { ProgressBar } from '../components/ProgressBar'
 import { StatusBadge } from './OrdersPage'
 import { fieldErrorsOf, isApiError, useAppState } from '../lib/app-state'
 import { quoteQuantity } from '../lib/pricing'
-import { daysUntil, formatDaysLeft, formatDeliveryStatus, formatMoney, formatNumber, formatQuantity, formatReceiptStatus, formatDisputeDecision } from '../lib/format'
+import { daysUntil, disputeCategories, formatDaysLeft, formatDeliveryStatus, formatMoney, formatNumber, formatQuantity, formatReceiptStatus } from '../lib/format'
 import { mediaUrl } from '../lib/media'
-import type { ApiOrder } from '../types/catalog'
+import { DisputeStatusBadge, DisputeThread, PhotoPicker } from '../components/Disputes'
+import { api } from '../lib/api'
+import type { ApiOrder, DisputeCategory } from '../types/catalog'
 
 export function OrderPage() {
   const { orderId = '' } = useParams()
   const navigate = useNavigate()
-  const { user, loadOrder, joinOrder, openDispute, receiveOrder } = useAppState()
+  const { user, loadOrder, joinOrder, receiveOrder } = useAppState()
   const [order, setOrder] = useState<ApiOrder | null>(null)
   const [quantity, setQuantity] = useState(1)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [pending, setPending] = useState(false)
-  const [disputeReason, setDisputeReason] = useState('')
-  const [disputeError, setDisputeError] = useState('')
 
   useEffect(() => {
     let cancel = false
@@ -61,25 +61,6 @@ export function OrderPage() {
   })
   const open = order.status === 'open' && daysUntil(order.deadline.slice(0, 10)) > 0
   const canDispute = Boolean(order.yourQuantity) && (order.status === 'confirmed' || order.status === 'paid' || order.status === 'completed')
-  const hasOpenDispute = (order.disputes ?? []).some((dispute) => dispute.status === 'open' && dispute.openedBy === user?.id)
-
-  async function handleDispute() {
-    setPending(true)
-    setMessage('')
-    setDisputeError('')
-    try {
-      const updated = await openDispute(orderId, disputeReason)
-      setOrder(updated)
-      setDisputeReason('')
-      setMessage('The dispute was opened. An admin will review it.')
-    } catch (reason) {
-      const fields = fieldErrorsOf(reason)
-      setDisputeError(fields.reason ?? '')
-      setMessage(isApiError(reason) ? reason.message : 'Could not open the dispute')
-    } finally {
-      setPending(false)
-    }
-  }
 
   async function handleReceive() {
     setPending(true)
@@ -174,8 +155,21 @@ export function OrderPage() {
                 {!delivered && (
                   <p className="mt-3 text-sm text-ink-700">Order received opens after the supplier marks the order delivered.</p>
                 )}
+                {delivered && !received && (
+                  <p className="mt-2 text-xs text-ink-600">Something wrong? Open a dispute below instead. If you neither confirm nor dispute within 7 days of delivery, receipt is confirmed for you.</p>
+                )}
                 {received && (
-                  <p className="mt-3 text-sm text-ink-800">You confirmed receipt. The order is complete when every participant has done the same.</p>
+                  <p className="mt-3 text-sm text-ink-800">
+                    {ownParticipation(order)?.autoReceived
+                      ? 'Receipt was confirmed automatically 7 days after delivery.'
+                      : 'You confirmed receipt.'}
+                    {' '}The order is complete when every participant has done the same and no dispute is open.
+                  </p>
+                )}
+                {(order.yourRefundedAmount ?? 0) > 0 && (
+                  <p className="mt-3 rounded-md bg-success-soft px-3 py-2 text-sm font-semibold text-success">
+                    Refunded to you: {formatMoney(order.yourRefundedAmount ?? 0)}
+                  </p>
                 )}
               </>
             ) : joined && open ? (
@@ -215,37 +209,9 @@ export function OrderPage() {
             {message && <p role="status" className="mt-3 text-sm text-ink-800">{message}</p>}
           </Card>
         </div>
-        {(canDispute || (order.disputes ?? []).length > 0) && <Card className="mt-8 p-5 sm:p-6">
-          <h2 className="font-serif text-2xl text-ink-950">Disputes</h2>
-          {(order.disputes ?? []).length === 0 && (
-            <p className="mt-3 text-sm text-ink-700">No disputes on this order.</p>
-          )}
-          <ul className="mt-4 grid gap-3">
-            {(order.disputes ?? []).map((dispute) => (
-              <li key={dispute.id} className="rounded-md border border-ink-200 p-3">
-                <p className="text-sm font-semibold text-ink-900">{dispute.businessName || 'A business'} · {dispute.status === 'open' ? 'Open' : formatDisputeDecision(dispute.decision)}</p>
-                <p className="mt-1 text-sm text-ink-800">{dispute.reason}</p>
-                {dispute.outcome && <p className="mt-2 text-sm text-ink-700">Note: {dispute.outcome}</p>}
-              </li>
-            ))}
-          </ul>
-          {canDispute && !hasOpenDispute && (
-            <div className="mt-4">
-              <label className="block text-sm font-semibold text-ink-900" htmlFor="dispute-reason">What went wrong</label>
-              <textarea
-                id="dispute-reason"
-                value={disputeReason}
-                rows={3}
-                className={`mt-1.5 w-full rounded-md border bg-white px-3 py-2 text-base text-ink-900 ${disputeError ? 'border-danger' : 'border-ink-300'}`}
-                onChange={(event) => setDisputeReason(event.target.value)}
-              />
-              {disputeError && <p className="mt-1 text-sm text-danger">{disputeError}</p>}
-              <Button className="mt-3" disabled={pending} onClick={() => void handleDispute()}>
-                {pending ? 'Opening…' : 'Open a dispute'}
-              </Button>
-            </div>
-          )}
-        </Card>}
+        {(canDispute || (order.disputes ?? []).length > 0) && (
+          <BuyerDisputes order={order} canDispute={canDispute} onChange={setOrder} />
+        )}
       </Container>
     </PageLayout>
   )
@@ -290,4 +256,120 @@ function closedCopy(status: ApiOrder['status']) {
   if (status === 'paid') return 'Everyone has paid. The supplier is shipping.'
   if (status === 'confirmed') return 'The minimum was reached. Participants can pay from their own accounts.'
   return 'The deadline passed before the minimum. Nobody has to buy.'
+}
+
+function ownParticipation(order: ApiOrder) {
+  // The API lists participants without owners; match the viewer's quantity and payment.
+  return (order.participants ?? []).find(
+    (part) => part.quantity === order.yourQuantity && part.paymentStatus === order.yourPaymentStatus,
+  )
+}
+
+function BuyerDisputes({ order, canDispute, onChange }: { order: ApiOrder; canDispute: boolean; onChange: (order: ApiOrder) => void }) {
+  const { openDispute, withdrawDispute } = useAppState()
+  const [category, setCategory] = useState<DisputeCategory>('damaged')
+  const [reason, setReason] = useState('')
+  const [photos, setPhotos] = useState<string[]>([])
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [message, setMessage] = useState('')
+  const [pending, setPending] = useState(false)
+  const disputes = order.disputes ?? []
+  const hasOpen = disputes.some((dispute) => dispute.status === 'open')
+
+  async function handleOpen() {
+    setPending(true)
+    setErrors({})
+    setMessage('')
+    try {
+      const updated = await openDispute(order.id, { category, reason, photos })
+      onChange(updated)
+      setReason('')
+      setPhotos([])
+      setMessage('Your dispute was opened. The supplier can respond, then an admin decides.')
+    } catch (error) {
+      setErrors(fieldErrorsOf(error))
+      setMessage(isApiError(error) ? error.message : 'Could not open the dispute')
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function handleWithdraw(id: string) {
+    if (!window.confirm('Withdraw this dispute? Do this only if the problem was solved.')) return
+    setPending(true)
+    setMessage('')
+    try {
+      onChange(await withdrawDispute(id))
+      setMessage('You withdrew the dispute.')
+    } catch (error) {
+      setMessage(isApiError(error) ? error.message : 'Could not withdraw the dispute')
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <Card className="mt-8 p-5 sm:p-6">
+      <h2 className="font-serif text-2xl text-ink-950">Disputes</h2>
+      <p className="mt-2 text-sm text-ink-700">
+        If the goods arrive damaged, short, wrong, or not at all, open a dispute. The supplier is notified and can respond.
+        An admin then decides and can refund you. Only you, the supplier, and admins see your dispute.
+      </p>
+      {message && <p role="status" className="mt-3 text-sm text-ink-800">{message}</p>}
+      {disputes.length > 0 && (
+        <ul className="mt-4 grid gap-3">
+          {disputes.map((dispute) => (
+            <li key={dispute.id} className="rounded-md border border-ink-200 p-4">
+              <DisputeStatusBadge dispute={dispute} />
+              <DisputeThread dispute={dispute} buyerLabel="You" />
+              {dispute.status === 'open' && (
+                <Button className="mt-3" size="sm" variant="secondary" disabled={pending} onClick={() => void handleWithdraw(dispute.id)}>
+                  Withdraw dispute
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canDispute && !hasOpen && (
+        <form
+          className="mt-5 grid gap-4 border-t border-ink-200 pt-5"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void handleOpen()
+          }}
+        >
+          <h3 className="font-semibold text-ink-950">Open a dispute</h3>
+          <label className="block text-sm font-semibold text-ink-900">
+            What went wrong
+            <select
+              value={category}
+              onChange={(event) => setCategory(event.target.value as DisputeCategory)}
+              className="mt-1.5 block h-11 w-full rounded-md border border-ink-300 bg-white px-3 font-normal"
+            >
+              {disputeCategories.map((item) => (
+                <option key={item.value} value={item.value}>{item.label}</option>
+              ))}
+            </select>
+            {errors.category && <span className="mt-1 block text-sm font-normal text-danger">{errors.category}</span>}
+          </label>
+          <label className="block text-sm font-semibold text-ink-900" htmlFor="dispute-reason">
+            Details
+            <textarea
+              id="dispute-reason"
+              value={reason}
+              rows={3}
+              placeholder="For example: 12 of the 40 boxes arrived crushed."
+              className={`mt-1.5 block w-full rounded-md border bg-white px-3 py-2 text-base font-normal text-ink-900 ${errors.reason ? 'border-danger' : 'border-ink-300'}`}
+              onChange={(event) => setReason(event.target.value)}
+            />
+            {errors.reason && <span className="mt-1 block text-sm font-normal text-danger">{errors.reason}</span>}
+          </label>
+          <PhotoPicker id="dispute-photos" photos={photos} onChange={setPhotos} upload={api.uploadEvidence} />
+          {errors.photos && <p className="text-sm text-danger">{errors.photos}</p>}
+          <Button type="submit" className="w-fit" disabled={pending}>{pending ? 'Opening…' : 'Open a dispute'}</Button>
+        </form>
+      )}
+    </Card>
+  )
 }

@@ -11,13 +11,14 @@ import { TextField } from '../../components/TextField'
 import { api } from '../../lib/api'
 import { mediaUrl } from '../../lib/media'
 import { fieldErrorsOf, isApiError, useAppState } from '../../lib/app-state'
-import { formatDeliveryStatus, formatNumber, formatReceiptStatus } from '../../lib/format'
+import { formatDeliveryStatus, formatMoney, formatNumber, formatReceiptStatus } from '../../lib/format'
 import type { ApiOrder, ApiProduct } from '../../types/catalog'
 import { StatusBadge } from '../OrdersPage'
 
 const links = [
   { to: '/supplier', label: 'Products' },
   { to: '/supplier/orders', label: 'Orders' },
+  { to: '/supplier/disputes', label: 'Disputes' },
 ]
 
 export function SupplierProductsPage() {
@@ -36,7 +37,7 @@ export function SupplierOrdersPage() {
   )
 }
 
-function SupplierFrame({ title, lede, children }: { title: string; lede: string; children: ReactNode }) {
+export function SupplierFrame({ title, lede, children }: { title: string; lede: string; children: ReactNode }) {
   const { user, ready } = useAppState()
   const supplier = user?.role === 'supplier' && user.supplierId
   return (
@@ -283,6 +284,8 @@ function OrderDesk() {
                       {` · ${participant.paymentStatus === 'paid' ? 'Paid' : 'Unpaid'}`}
                       {` · Supplier: ${formatDeliveryStatus(participant.deliveryStatus)}`}
                       {` · Buyer: ${formatReceiptStatus(participant.receiptStatus)}`}
+                      {participant.autoReceived ? ' (automatic)' : ''}
+                      {(participant.refundedAmount ?? 0) > 0 ? ` · Refunded ${formatMoney(participant.refundedAmount ?? 0)}` : ''}
                     </p>
                     <div className="mt-3 flex gap-2">
                       <Button size="sm" disabled={updating !== '' || participant.paymentStatus !== 'paid' || participant.deliveryStatus !== 'pending'} onClick={() => void update(participant.id, true)}>Ship</Button>

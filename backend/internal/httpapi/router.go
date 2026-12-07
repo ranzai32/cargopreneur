@@ -28,6 +28,7 @@ type RouterConfig struct {
 	UploadDir     string
 	Supplier      SupplierAPI
 	Addresses     AddressBook
+	Disputes      DisputeStore
 }
 
 func NewRouter(cfg RouterConfig) http.Handler {
@@ -91,23 +92,34 @@ func NewRouter(cfg RouterConfig) http.Handler {
 		router.With(requireAuth(cfg.Users, cfg.Tokens)).Post("/notifications/read", notifications.MarkRead)
 	}
 
+	disputes := DisputeHandler{store: cfg.Disputes, notifier: notifier}
+
 	if cfg.Supplier != nil {
 		supplier := SupplierHandler{api: cfg.Supplier, notifier: notifier, uploadDir: cfg.UploadDir}
 		router.Get("/products/{id}/reviews", supplier.ProductReviews)
 		router.Get("/suppliers/{id}/reviews", supplier.SupplierReviews)
 		router.With(requireAuth(cfg.Users, cfg.Tokens)).Post("/products/{id}/reviews", supplier.WriteProductReview)
 		router.With(requireAuth(cfg.Users, cfg.Tokens)).Post("/suppliers/{id}/reviews", supplier.WriteSupplierReview)
+	}
+	if cfg.Supplier != nil || cfg.Disputes != nil {
+		supplier := SupplierHandler{api: cfg.Supplier, notifier: notifier, uploadDir: cfg.UploadDir}
 		router.Route("/supplier", func(r chi.Router) {
 			r.Use(requireAuth(cfg.Users, cfg.Tokens))
 			r.Use(RequireRole(domain.RoleSupplier))
-			r.Get("/products", supplier.ListProducts)
-			r.Post("/products", supplier.CreateProduct)
-			r.Put("/products/{id}", supplier.UpdateProduct)
-			r.Delete("/products/{id}", supplier.DeleteProduct)
-			r.Post("/uploads", supplier.Upload)
-			r.Get("/orders", supplier.ListOrders)
-			r.Post("/participations/{id}/ship", supplier.Ship)
-			r.Post("/participations/{id}/deliver", supplier.Deliver)
+			if cfg.Supplier != nil {
+				r.Get("/products", supplier.ListProducts)
+				r.Post("/products", supplier.CreateProduct)
+				r.Put("/products/{id}", supplier.UpdateProduct)
+				r.Delete("/products/{id}", supplier.DeleteProduct)
+				r.Post("/uploads", supplier.Upload)
+				r.Get("/orders", supplier.ListOrders)
+				r.Post("/participations/{id}/ship", supplier.Ship)
+				r.Post("/participations/{id}/deliver", supplier.Deliver)
+			}
+			if cfg.Disputes != nil {
+				r.Get("/disputes", disputes.SupplierList)
+				r.Post("/disputes/{id}/respond", disputes.Respond)
+			}
 		})
 	}
 
@@ -119,9 +131,8 @@ func NewRouter(cfg RouterConfig) http.Handler {
 		router.With(requireAuth(cfg.Users, cfg.Tokens)).Post("/orders/{id}/join", orders.Join)
 		router.With(requireAuth(cfg.Users, cfg.Tokens)).Post("/orders/{id}/pay", orders.Pay)
 		router.With(requireAuth(cfg.Users, cfg.Tokens)).Post("/orders/{id}/receive", orders.Receive)
-		router.With(requireAuth(cfg.Users, cfg.Tokens)).Post("/orders/{id}/disputes", orders.OpenDispute)
 	}
-	if cfg.Catalog != nil || cfg.Orders != nil {
+	if cfg.Catalog != nil || cfg.Orders != nil || cfg.Disputes != nil {
 		admin := AdminHandler{catalog: cfg.Catalog, orders: cfg.Orders, notifier: notifier}
 		router.Route("/admin", func(r chi.Router) {
 			r.Use(requireAuth(cfg.Users, cfg.Tokens))
@@ -140,16 +151,32 @@ func NewRouter(cfg RouterConfig) http.Handler {
 					writeJSON(w, status, map[string]string{"url": url})
 				})
 			}
+			if cfg.Disputes != nil {
+				r.Get("/disputes", disputes.AdminList)
+				r.Post("/disputes/{id}/resolve", disputes.Resolve)
+			}
 			if cfg.Orders != nil {
 				r.Get("/orders", admin.ListOrders)
 				r.Post("/orders/{id}/cancel", admin.CancelOrder)
 				r.Post("/participations/{id}/ship", admin.ShipParticipation)
 				r.Post("/participations/{id}/deliver", admin.DeliverParticipation)
-				r.Get("/disputes", admin.ListDisputes)
-				r.Post("/disputes/{id}/resolve", admin.ResolveDispute)
 			}
 		})
 	}
+
+	if cfg.Disputes != nil {
+		router.With(requireAuth(cfg.Users, cfg.Tokens)).Post("/orders/{id}/disputes", disputes.Open)
+		router.With(requireAuth(cfg.Users, cfg.Tokens)).Post("/disputes/{id}/withdraw", disputes.Withdraw)
+	}
+	// Any signed-in user can upload a photo, e.g. evidence for a dispute.
+	router.With(requireAuth(cfg.Users, cfg.Tokens)).Post("/me/uploads", func(w http.ResponseWriter, r *http.Request) {
+		url, status, message := saveUpload(cfg.UploadDir, w, r)
+		if message != "" {
+			writeError(w, status, message, nil)
+			return
+		}
+		writeJSON(w, status, map[string]string{"url": url})
+	})
 
 	return router
 }

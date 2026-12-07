@@ -62,6 +62,7 @@ type Order struct {
 	YourDeliveryMethod *string
 	YourShippingFee    *float64
 	YourReceiptStatus  *string
+	YourRefundedAmount *float64
 	AllPaid            bool
 	Participants       []Participation
 	Disputes           []Dispute
@@ -77,6 +78,8 @@ type Participation struct {
 	PaymentStatus   string
 	DeliveryStatus  string
 	ReceiptStatus   string
+	RefundedAmount  float64
+	AutoReceived    bool
 }
 
 type ParticipationJSON struct {
@@ -88,6 +91,8 @@ type ParticipationJSON struct {
 	PaymentStatus   string    `json:"paymentStatus"`
 	DeliveryStatus  string    `json:"deliveryStatus"`
 	ReceiptStatus   string    `json:"receiptStatus"`
+	RefundedAmount  float64   `json:"refundedAmount"`
+	AutoReceived    bool      `json:"autoReceived"`
 }
 
 type OrderJSON struct {
@@ -104,6 +109,7 @@ type OrderJSON struct {
 	YourDeliveryMethod *string             `json:"yourDeliveryMethod"`
 	YourShippingFee    *float64            `json:"yourShippingFee"`
 	YourReceiptStatus  *string             `json:"yourReceiptStatus"`
+	YourRefundedAmount *float64            `json:"yourRefundedAmount"`
 	AllPaid            bool                `json:"allPaid"`
 	Participants       []ParticipationJSON `json:"participants"`
 	Disputes           []DisputeJSON       `json:"disputes"`
@@ -160,6 +166,7 @@ func (o Order) JSON() OrderJSON {
 		YourDeliveryMethod: o.YourDeliveryMethod,
 		YourShippingFee:    o.YourShippingFee,
 		YourReceiptStatus:  o.YourReceiptStatus,
+		YourRefundedAmount: o.YourRefundedAmount,
 		AllPaid:            o.AllPaid,
 		Participants:       participants,
 		Disputes:           disputes,
@@ -177,6 +184,8 @@ func (p Participation) JSON() ParticipationJSON {
 		PaymentStatus:   p.PaymentStatus,
 		DeliveryStatus:  p.DeliveryStatus,
 		ReceiptStatus:   p.ReceiptStatus,
+		RefundedAmount:  p.RefundedAmount,
+		AutoReceived:    p.AutoReceived,
 	}
 }
 
