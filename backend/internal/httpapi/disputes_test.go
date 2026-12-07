@@ -86,6 +86,19 @@ func (f *fakeDisputes) ListDisputes(_ context.Context, filter domain.DisputeFilt
 	}}, nil
 }
 
+func (f *fakeDisputes) PostDisputeMessage(_ context.Context, disputeID uuid.UUID, author domain.User, input domain.DisputeResponse) (domain.DisputeDetail, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return domain.DisputeDetail{}, f.err
+	}
+	f.response = &input
+	f.withdrawBy = author.ID
+	return domain.DisputeDetail{Dispute: domain.Dispute{ID: disputeID, Status: domain.DisputeOpen, Messages: []domain.DisputeMessage{{
+		ID: uuid.New(), AuthorRole: author.Role, AuthorName: author.BusinessName, Body: input.Response, Photos: input.Photos, CreatedAt: time.Now(),
+	}}}}, nil
+}
+
 func disputeRouter(store DisputeStore, users *fakeUsers) (http.Handler, *auth.Tokens) {
 	tokens := auth.NewTokens("test-secret-value", time.Hour)
 	return NewRouter(RouterConfig{
@@ -290,4 +303,30 @@ func TestAnySignedInUserCanUploadEvidence(t *testing.T) {
 	users := newFakeUsers()
 	router, _ := disputeRouter(&fakeDisputes{}, users)
 	request(t, router, http.MethodPost, "/me/uploads", nil, nil, http.StatusUnauthorized)
+}
+
+func TestDisputeMessages(t *testing.T) {
+	store := &fakeDisputes{}
+	users := newFakeUsers()
+	router, tokens := disputeRouter(store, users)
+	buyer, cookie := signedIn(t, users, tokens, domain.RoleBusiness, "reply@harbor.example")
+	path := "/disputes/" + uuid.NewString() + "/messages"
+
+	request(t, router, http.MethodPost, path, map[string]any{"message": "Hello"}, nil, http.StatusUnauthorized)
+	empty, _ := request(t, router, http.MethodPost, path, map[string]any{"message": " "}, cookie, http.StatusUnprocessableEntity)
+	if empty["fieldErrors"].(map[string]any)["message"] != "Write your message" {
+		t.Fatalf("empty = %#v", empty)
+	}
+	posted, _ := request(t, router, http.MethodPost, path, map[string]any{"message": "  Replacements never came  ", "photos": []string{evidencePhoto}}, cookie, http.StatusCreated)
+	messages := posted["messages"].([]any)
+	if len(messages) != 1 || messages[0].(map[string]any)["body"] != "Replacements never came" || store.withdrawBy != buyer.ID {
+		t.Fatalf("posted = %#v", posted)
+	}
+	store.err = domain.ErrNotFound
+	request(t, router, http.MethodPost, path, map[string]any{"message": "Not my dispute"}, cookie, http.StatusNotFound)
+	store.err = domain.ErrDisputeClosed
+	closed, _ := request(t, router, http.MethodPost, path, map[string]any{"message": "Too late now"}, cookie, http.StatusBadRequest)
+	if closed["message"] != "This dispute is already closed" {
+		t.Fatalf("closed = %#v", closed)
+	}
 }

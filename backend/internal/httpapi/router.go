@@ -29,6 +29,8 @@ type RouterConfig struct {
 	Supplier      SupplierAPI
 	Addresses     AddressBook
 	Disputes      DisputeStore
+	Logins        SupplierLogins
+	Profiles      ShopProfileStore
 }
 
 func NewRouter(cfg RouterConfig) http.Handler {
@@ -101,7 +103,7 @@ func NewRouter(cfg RouterConfig) http.Handler {
 		router.With(requireAuth(cfg.Users, cfg.Tokens)).Post("/products/{id}/reviews", supplier.WriteProductReview)
 		router.With(requireAuth(cfg.Users, cfg.Tokens)).Post("/suppliers/{id}/reviews", supplier.WriteSupplierReview)
 	}
-	if cfg.Supplier != nil || cfg.Disputes != nil {
+	if cfg.Supplier != nil || cfg.Disputes != nil || cfg.Profiles != nil {
 		supplier := SupplierHandler{api: cfg.Supplier, notifier: notifier, uploadDir: cfg.UploadDir}
 		router.Route("/supplier", func(r chi.Router) {
 			r.Use(requireAuth(cfg.Users, cfg.Tokens))
@@ -116,6 +118,11 @@ func NewRouter(cfg RouterConfig) http.Handler {
 				r.Post("/participations/{id}/ship", supplier.Ship)
 				r.Post("/participations/{id}/deliver", supplier.Deliver)
 			}
+			if cfg.Profiles != nil {
+				profiles := ShopProfileHandler{store: cfg.Profiles}
+				r.Get("/profile", profiles.Get)
+				r.Put("/profile", profiles.Update)
+			}
 			if cfg.Disputes != nil {
 				r.Get("/disputes", disputes.SupplierList)
 				r.Post("/disputes/{id}/respond", disputes.Respond)
@@ -129,10 +136,11 @@ func NewRouter(cfg RouterConfig) http.Handler {
 		router.Get("/orders/{id}", orders.Get)
 		router.With(requireAuth(cfg.Users, cfg.Tokens)).Post("/orders", orders.Create)
 		router.With(requireAuth(cfg.Users, cfg.Tokens)).Post("/orders/{id}/join", orders.Join)
+		router.With(requireAuth(cfg.Users, cfg.Tokens)).Put("/orders/{id}/participation", orders.ChangeQuantity)
 		router.With(requireAuth(cfg.Users, cfg.Tokens)).Post("/orders/{id}/pay", orders.Pay)
 		router.With(requireAuth(cfg.Users, cfg.Tokens)).Post("/orders/{id}/receive", orders.Receive)
 	}
-	if cfg.Catalog != nil || cfg.Orders != nil || cfg.Disputes != nil {
+	if cfg.Catalog != nil || cfg.Orders != nil || cfg.Disputes != nil || cfg.Logins != nil {
 		admin := AdminHandler{catalog: cfg.Catalog, orders: cfg.Orders, notifier: notifier}
 		router.Route("/admin", func(r chi.Router) {
 			r.Use(requireAuth(cfg.Users, cfg.Tokens))
@@ -151,6 +159,12 @@ func NewRouter(cfg RouterConfig) http.Handler {
 					writeJSON(w, status, map[string]string{"url": url})
 				})
 			}
+			if cfg.Logins != nil {
+				logins := SupplierLoginHandler{store: cfg.Logins}
+				r.Get("/supplier-logins", logins.List)
+				r.Post("/suppliers/{id}/logins", logins.Assign)
+				r.Delete("/suppliers/{id}/logins/{userId}", logins.Remove)
+			}
 			if cfg.Disputes != nil {
 				r.Get("/disputes", disputes.AdminList)
 				r.Post("/disputes/{id}/resolve", disputes.Resolve)
@@ -167,6 +181,7 @@ func NewRouter(cfg RouterConfig) http.Handler {
 	if cfg.Disputes != nil {
 		router.With(requireAuth(cfg.Users, cfg.Tokens)).Post("/orders/{id}/disputes", disputes.Open)
 		router.With(requireAuth(cfg.Users, cfg.Tokens)).Post("/disputes/{id}/withdraw", disputes.Withdraw)
+		router.With(requireAuth(cfg.Users, cfg.Tokens)).Post("/disputes/{id}/messages", disputes.Message)
 	}
 	// Any signed-in user can upload a photo, e.g. evidence for a dispute.
 	router.With(requireAuth(cfg.Users, cfg.Tokens)).Post("/me/uploads", func(w http.ResponseWriter, r *http.Request) {

@@ -2,12 +2,13 @@ import { useState } from 'react'
 import { isApiError } from '../lib/app-state'
 import { cn, formatDateTime, formatDisputeCategory, formatDisputeStatus, formatMoney } from '../lib/format'
 import { mediaUrl } from '../lib/media'
-import type { ApiDispute } from '../types/catalog'
+import { api } from '../lib/api'
+import type { ApiDispute, DisputeMessage } from '../types/catalog'
 
 export const MAX_DISPUTE_PHOTOS = 4
 
 /** Colored pill with the dispute's current state. */
-export function DisputeStatusBadge({ dispute }: { dispute: Pick<ApiDispute, 'status' | 'decision' | 'supplierResponse'> }) {
+export function DisputeStatusBadge({ dispute }: { dispute: Pick<ApiDispute, 'status' | 'decision' | 'supplierResponse' | 'messages'> }) {
   const tone = dispute.status === 'open'
     ? 'bg-warning-soft text-warning'
     : dispute.status === 'withdrawn'
@@ -144,6 +145,15 @@ export function DisputeThread({ dispute, buyerLabel = 'Buyer' }: { dispute: ApiD
           </p>
         )}
       </li>
+      {(dispute.messages ?? []).map((message) => (
+        <li key={message.id}>
+          <p className="text-xs font-semibold uppercase tracking-wide text-ink-600">
+            {messageAuthor(message, buyerLabel)} · {formatDateTime(message.createdAt)}
+          </p>
+          <p className="mt-1 whitespace-pre-line text-sm text-ink-800">{message.body}</p>
+          <PhotoStrip photos={message.photos ?? []} label={`${messageAuthor(message, buyerLabel)} photo`} />
+        </li>
+      ))}
       {dispute.status !== 'open' && (
         <li>
           <p className="text-xs font-semibold uppercase tracking-wide text-ink-600">
@@ -158,5 +168,89 @@ export function DisputeThread({ dispute, buyerLabel = 'Buyer' }: { dispute: ApiD
         </li>
       )}
     </ol>
+  )
+}
+
+function messageAuthor(message: DisputeMessage, buyerLabel: string) {
+  if (message.authorRole === 'buyer') return buyerLabel
+  if (message.authorRole === 'admin') return 'Admin'
+  return message.authorName ? `Supplier · ${message.authorName}` : 'Supplier'
+}
+
+/**
+ * Reply box under an open dispute. The buyer who opened it, the supplier and
+ * admins can keep the conversation going until an admin decides.
+ */
+export function DisputeReply({
+  disputeId,
+  upload,
+  placeholder,
+  onPosted,
+}: {
+  disputeId: string
+  upload: (file: File) => Promise<string>
+  placeholder: string
+  onPosted: (messages: DisputeMessage[]) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [message, setMessage] = useState('')
+  const [photos, setPhotos] = useState<string[]>([])
+  const [error, setError] = useState('')
+  const [pending, setPending] = useState(false)
+
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="mt-3 text-sm font-semibold text-accent-800">
+        Reply
+      </button>
+    )
+  }
+
+  async function handleSend() {
+    setPending(true)
+    setError('')
+    try {
+      const updated = await api.postDisputeMessage(disputeId, { message, photos })
+      onPosted(updated.messages ?? [])
+      setMessage('')
+      setPhotos([])
+      setOpen(false)
+    } catch (reason) {
+      setError(isApiError(reason) ? (reason.fieldErrors?.message ?? reason.message) : 'Could not send the message')
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <form
+      className="mt-3 grid gap-3 rounded-md border border-ink-200 bg-ink-50 p-3"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void handleSend()
+      }}
+    >
+      <label className="block text-sm font-semibold text-ink-900" htmlFor={`reply-${disputeId}`}>
+        Your reply
+        <textarea
+          id={`reply-${disputeId}`}
+          value={message}
+          rows={3}
+          placeholder={placeholder}
+          className="mt-1.5 block w-full rounded-md border border-ink-300 bg-white px-3 py-2 text-base font-normal text-ink-900"
+          onChange={(event) => setMessage(event.target.value)}
+        />
+      </label>
+      <PhotoPicker id={`reply-photos-${disputeId}`} photos={photos} onChange={setPhotos} upload={upload} />
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" disabled={pending} className="h-10 rounded-md bg-accent-700 px-3 text-sm font-semibold text-white hover:bg-accent-800 disabled:opacity-60">
+          {pending ? 'Sending…' : 'Send reply'}
+        </button>
+        <button type="button" onClick={() => setOpen(false)} className="h-10 rounded-md px-3 text-sm font-semibold text-ink-800 hover:bg-ink-100">
+          Cancel
+        </button>
+      </div>
+    </form>
   )
 }

@@ -44,6 +44,7 @@ const orderSelectSQL = `
 	       MAX(CASE WHEN $2::uuid IS NOT NULL AND p.user_id = $2::uuid AND p.delivery_method <> '' THEN p.shipping_fee::float8 END),
 	       MAX(CASE WHEN $2::uuid IS NOT NULL AND p.user_id = $2::uuid THEN p.receipt_status END),
 	       MAX(CASE WHEN $2::uuid IS NOT NULL AND p.user_id = $2::uuid THEN p.refunded_amount::float8 END),
+	       BOOL_OR(CASE WHEN $2::uuid IS NOT NULL AND p.user_id = $2::uuid THEN p.receipt_auto_confirmed END),
 	       COALESCE(BOOL_AND(p.payment_status = 'paid'), false),
 	       pr.id, pr.name, pr.description, pr.category, pr.tags, pr.unit, pr.retail_price::float8, pr.created_at, pr.image_url,
 	       COALESCE((SELECT AVG(rating)::float8 FROM reviews rv WHERE rv.product_id = pr.id), 0),
@@ -158,14 +159,16 @@ func (s *Store) CreateOrder(ctx context.Context, input domain.NewOrder) (domain.
 			OrderID: orderID,
 			UserIDs: []uuid.UUID{input.CreatorID},
 		}}
-		if status != domain.OrderConfirmed {
-			return notices, nil
+		supplierKinds := []string{domain.NoticeSupplierOrderCreated}
+		if status == domain.OrderConfirmed {
+			notices = append(notices, domain.Notice{
+				Kind:    domain.NoticeOrderConfirmed,
+				OrderID: orderID,
+				UserIDs: []uuid.UUID{input.CreatorID},
+			})
+			supplierKinds = append(supplierKinds, domain.NoticeSupplierOrderConfirmed)
 		}
-		return append(notices, domain.Notice{
-			Kind:    domain.NoticeOrderConfirmed,
-			OrderID: orderID,
-			UserIDs: []uuid.UUID{input.CreatorID},
-		}), nil
+		return appendSupplierNotices(ctx, tx, notices, orderID, supplierKinds...)
 	})
 	if err != nil {
 		return domain.Order{}, err
@@ -210,6 +213,7 @@ func (s *Store) JoinOrder(ctx context.Context, orderID, userID uuid.UUID, quanti
 		}
 		userIDs = append(userIDs, userID)
 		collected += quantity
+		supplierKinds := []string{domain.NoticeSupplierOrderJoined}
 		if collected >= head.MOQ {
 			if err := updateOrderStatus(ctx, tx, orderID, domain.OrderConfirmed); err != nil {
 				return nil, err
@@ -219,6 +223,11 @@ func (s *Store) JoinOrder(ctx context.Context, orderID, userID uuid.UUID, quanti
 				OrderID: orderID,
 				UserIDs: userIDs,
 			})
+			supplierKinds = append(supplierKinds, domain.NoticeSupplierOrderConfirmed)
+		}
+		notices, err = appendSupplierNotices(ctx, tx, notices, orderID, supplierKinds...)
+		if err != nil {
+			return nil, err
 		}
 		loaded, err := selectOrders(ctx, tx, "", &userID, &orderID, nil)
 		if err != nil {
@@ -235,6 +244,85 @@ func (s *Store) JoinOrder(ctx context.Context, orderID, userID uuid.UUID, quanti
 	}
 	if closed != nil {
 		return domain.Order{}, closed
+	}
+	return order, nil
+}
+
+// ChangeQuantity changes a buyer's quantity while the order is still open.
+// Reaching the minimum confirms the order, the same as a join.
+func (s *Store) ChangeQuantity(ctx context.Context, orderID, userID uuid.UUID, quantity int) (domain.Order, error) {
+	var order domain.Order
+	var rejected error
+	err := s.withOrderTx(ctx, func(tx pgx.Tx) ([]domain.Notice, error) {
+		head, err := lockOrder(ctx, tx, orderID)
+		if err != nil {
+			return nil, err
+		}
+		collected, userIDs, err := participationSummary(ctx, tx, orderID)
+		if err != nil {
+			return nil, err
+		}
+		notices, err := settleHead(ctx, tx, &head, collected, userIDs, time.Now().UTC())
+		if err != nil {
+			return nil, err
+		}
+		if head.Status != domain.OrderOpen && head.Status != domain.OrderConfirmed {
+			rejected = domain.ErrOrderClosed
+			return notices, nil
+		}
+		var current int
+		err = tx.QueryRow(ctx, `
+			SELECT quantity FROM order_participations WHERE order_id = $1 AND user_id = $2 FOR UPDATE
+		`, orderID, userID).Scan(&current)
+		if errors.Is(err, pgx.ErrNoRows) {
+			rejected = domain.ErrNotParticipant
+			return notices, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("lock participation: %w", err)
+		}
+		if head.Status == domain.OrderConfirmed {
+			// Confirmed orders can still change until anyone pays, as long as
+			// the pool stays at or above the minimum.
+			var paid int
+			if err := tx.QueryRow(ctx, `
+				SELECT COUNT(*)::int FROM order_participations WHERE order_id = $1 AND payment_status = 'paid'
+			`, orderID).Scan(&paid); err != nil {
+				return nil, fmt.Errorf("count payments: %w", err)
+			}
+			if paid > 0 {
+				rejected = domain.ErrQuantityLocked
+				return notices, nil
+			}
+			if collected-current+quantity < head.MOQ {
+				rejected = domain.BelowMinimumError{Least: max(1, head.MOQ-(collected-current))}
+				return notices, nil
+			}
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE order_participations SET quantity = $3 WHERE order_id = $1 AND user_id = $2
+		`, orderID, userID, quantity); err != nil {
+			return nil, fmt.Errorf("change quantity: %w", err)
+		}
+		collected += quantity - current
+		if head.Status == domain.OrderOpen && collected >= head.MOQ {
+			if err := updateOrderStatus(ctx, tx, orderID, domain.OrderConfirmed); err != nil {
+				return nil, err
+			}
+			notices = append(notices, domain.Notice{Kind: domain.NoticeOrderConfirmed, OrderID: orderID, UserIDs: userIDs})
+			notices, err = appendSupplierNotices(ctx, tx, notices, orderID, domain.NoticeSupplierOrderConfirmed)
+			if err != nil {
+				return nil, err
+			}
+		}
+		order, err = loadOrderFor(ctx, tx, orderID, &userID)
+		return notices, err
+	})
+	if err != nil {
+		return domain.Order{}, err
+	}
+	if rejected != nil {
+		return domain.Order{}, rejected
 	}
 	return order, nil
 }
@@ -304,10 +392,16 @@ func (s *Store) PayOrder(ctx context.Context, orderID, userID uuid.UUID, shippin
 		`, orderID, domain.PaymentPaid).Scan(&unpaid); err != nil {
 			return nil, fmt.Errorf("count unpaid participations: %w", err)
 		}
+		supplierKinds := []string{domain.NoticeSupplierPayment}
 		if unpaid == 0 {
 			if err := updateOrderStatus(ctx, tx, orderID, domain.OrderPaid); err != nil {
 				return nil, err
 			}
+			supplierKinds = append(supplierKinds, domain.NoticeSupplierOrderReady)
+		}
+		notices, err = appendSupplierNotices(ctx, tx, notices, orderID, supplierKinds...)
+		if err != nil {
+			return nil, err
 		}
 		loaded, err := selectOrders(ctx, tx, "", &userID, &orderID, nil)
 		if err != nil {
@@ -354,6 +448,10 @@ func (s *Store) CancelOrder(ctx context.Context, id uuid.UUID, viewerID *uuid.UU
 			return notices, nil
 		}
 		if err := updateOrderStatus(ctx, tx, id, domain.OrderCancelled); err != nil {
+			return nil, err
+		}
+		notices, err = appendSupplierNotices(ctx, tx, notices, id, domain.NoticeSupplierOrderCancelled)
+		if err != nil {
 			return nil, err
 		}
 		notices = append(notices, domain.Notice{
@@ -723,11 +821,34 @@ func settleHead(ctx context.Context, db orderDB, order *orderHead, collected int
 		return nil, err
 	}
 	order.Status = next
-	return []domain.Notice{{
+	notices := []domain.Notice{{
 		Kind:    domain.NoticeKindForStatus(next),
 		OrderID: order.ID,
 		UserIDs: userIDs,
-	}}, nil
+	}}
+	switch next {
+	case domain.OrderConfirmed:
+		return appendSupplierNotices(ctx, db, notices, order.ID, domain.NoticeSupplierOrderConfirmed)
+	case domain.OrderCancelled:
+		return appendSupplierNotices(ctx, db, notices, order.ID, domain.NoticeSupplierOrderCancelled)
+	}
+	return notices, nil
+}
+
+// appendSupplierNotices adds one notice per kind for the logins of the
+// supplier whose product the order is for.
+func appendSupplierNotices(ctx context.Context, db orderDB, notices []domain.Notice, orderID uuid.UUID, kinds ...string) ([]domain.Notice, error) {
+	suppliers, err := supplierUserIDs(ctx, db, orderID)
+	if err != nil {
+		return nil, err
+	}
+	if len(suppliers) == 0 {
+		return notices, nil
+	}
+	for _, kind := range kinds {
+		notices = append(notices, domain.Notice{Kind: kind, OrderID: orderID, UserIDs: suppliers})
+	}
+	return notices, nil
 }
 
 func updateOrderStatus(ctx context.Context, db orderDB, id uuid.UUID, status string) error {
@@ -806,11 +927,14 @@ func attachParticipants(ctx context.Context, db orderDB, orders []domain.Order) 
 		return orders, nil
 	}
 	rows, err := db.Query(ctx, `
-		SELECT id, order_id, quantity, shipping_address, delivery_method, shipping_fee::float8, payment_status, delivery_status, receipt_status,
-		       refunded_amount::float8, receipt_auto_confirmed
-		FROM order_participations
-		WHERE order_id = ANY($1)
-		ORDER BY created_at ASC, id ASC
+		SELECT p.id, p.user_id, p.order_id, p.quantity, p.shipping_address, p.delivery_method, p.shipping_fee::float8,
+		       p.payment_status, p.delivery_status, p.receipt_status,
+		       p.refunded_amount::float8, p.receipt_auto_confirmed,
+		       COALESCE(u.business_name, ''), COALESCE(u.contact_name, ''), COALESCE(u.email, '')
+		FROM order_participations p
+		LEFT JOIN users u ON u.id = p.user_id
+		WHERE p.order_id = ANY($1)
+		ORDER BY p.created_at ASC, p.id ASC
 	`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("list participations: %w", err)
@@ -819,7 +943,7 @@ func attachParticipants(ctx context.Context, db orderDB, orders []domain.Order) 
 	for rows.Next() {
 		var orderID uuid.UUID
 		var part domain.Participation
-		if err := rows.Scan(&part.ID, &orderID, &part.Quantity, &part.ShippingAddress, &part.DeliveryMethod, &part.ShippingFee, &part.PaymentStatus, &part.DeliveryStatus, &part.ReceiptStatus, &part.RefundedAmount, &part.AutoReceived); err != nil {
+		if err := rows.Scan(&part.ID, &part.UserID, &orderID, &part.Quantity, &part.ShippingAddress, &part.DeliveryMethod, &part.ShippingFee, &part.PaymentStatus, &part.DeliveryStatus, &part.ReceiptStatus, &part.RefundedAmount, &part.AutoReceived, &part.BuyerName, &part.BuyerContact, &part.BuyerEmail); err != nil {
 			return nil, fmt.Errorf("scan participation: %w", err)
 		}
 		slot, ok := index[orderID]
@@ -875,6 +999,7 @@ func scanOrder(row rowScanner) (domain.Order, error) {
 		&order.YourShippingFee,
 		&order.YourReceiptStatus,
 		&order.YourRefundedAmount,
+		&order.YourAutoReceived,
 		&order.AllPaid,
 		&order.Product.ID,
 		&order.Product.Name,

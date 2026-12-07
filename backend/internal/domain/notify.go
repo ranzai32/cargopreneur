@@ -22,6 +22,16 @@ const (
 	NoticeDisputeWithdrawn = "dispute_withdrawn"
 	// Receipt was confirmed for the buyer after AutoReceiptAfter.
 	NoticeReceiptAutoConfirmed = "receipt_auto_confirmed"
+	// Someone posted in a dispute conversation.
+	NoticeDisputeMessage = "dispute_message"
+
+	// Sent to the supplier's logins about orders for their products.
+	NoticeSupplierOrderCreated   = "supplier_order_created"
+	NoticeSupplierOrderJoined    = "supplier_order_joined"
+	NoticeSupplierOrderConfirmed = "supplier_order_confirmed"
+	NoticeSupplierPayment        = "supplier_payment_received"
+	NoticeSupplierOrderReady     = "supplier_order_ready"
+	NoticeSupplierOrderCancelled = "supplier_order_cancelled"
 )
 
 type Notice struct {

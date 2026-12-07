@@ -64,6 +64,8 @@ type Supplier struct {
 	// of those went in the buyer's favour.
 	DisputesResolved int
 	DisputesLost     int
+	ContactEmail     string
+	ContactPhone     string
 }
 
 type Category struct {
@@ -110,6 +112,8 @@ type SupplierJSON struct {
 	ReviewCount      int       `json:"reviewCount"`
 	DisputesResolved int       `json:"disputesResolved"`
 	DisputesLost     int       `json:"disputesLost"`
+	ContactEmail     string    `json:"contactEmail"`
+	ContactPhone     string    `json:"contactPhone"`
 }
 
 type ProductQuery struct {
@@ -181,6 +185,8 @@ func (s Supplier) JSON() SupplierJSON {
 		ReviewCount:      s.ReviewCount,
 		DisputesResolved: s.DisputesResolved,
 		DisputesLost:     s.DisputesLost,
+		ContactEmail:     s.ContactEmail,
+		ContactPhone:     s.ContactPhone,
 	}
 }
 

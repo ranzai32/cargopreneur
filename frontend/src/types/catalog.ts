@@ -9,6 +9,16 @@ export type ApiSupplier = {
   reviewCount?: number
   disputesResolved?: number
   disputesLost?: number
+  contactEmail?: string
+  contactPhone?: string
+}
+
+export type SupplierLogin = {
+  supplierId: string
+  userId: string
+  email: string
+  contactName: string
+  businessName: string
 }
 
 export type ApiPriceTier = {
@@ -63,6 +73,16 @@ export type ApiParticipation = {
   receiptStatus: ReceiptStatus
   refundedAmount?: number
   autoReceived?: boolean
+  buyerName?: string
+  buyerContact?: string
+  buyerEmail?: string
+}
+
+export type CoBuyer = {
+  businessName: string
+  contactName: string
+  email: string
+  quantity: number
 }
 
 export type ApiReview = {
@@ -95,6 +115,16 @@ export type ApiDispute = {
   outcome: string
   createdAt: string
   resolvedAt: string | null
+  messages?: DisputeMessage[]
+}
+
+export type DisputeMessage = {
+  id: string
+  authorRole: 'buyer' | 'supplier' | 'admin'
+  authorName: string
+  body: string
+  photos: string[]
+  createdAt: string
 }
 
 /** A dispute with what an admin or supplier needs to judge it. */
@@ -135,8 +165,11 @@ export type ApiOrder = {
   yourShippingFee: number | null
   yourReceiptStatus: ReceiptStatus | null
   yourRefundedAmount?: number | null
+  yourAutoReceived?: boolean | null
   allPaid: boolean
   participants: ApiParticipation[]
+  /** Other businesses in the order; only sent to participants. */
+  coBuyers?: CoBuyer[]
   disputes: ApiDispute[]
   product: ApiProduct
 }
@@ -153,6 +186,13 @@ export type NotificationKind =
   | 'dispute_responded'
   | 'dispute_withdrawn'
   | 'receipt_auto_confirmed'
+  | 'dispute_message'
+  | 'supplier_order_created'
+  | 'supplier_order_joined'
+  | 'supplier_order_confirmed'
+  | 'supplier_payment_received'
+  | 'supplier_order_ready'
+  | 'supplier_order_cancelled'
 
 export type ApiNotification = {
   id: string

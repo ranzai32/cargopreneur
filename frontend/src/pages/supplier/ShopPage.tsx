@@ -8,10 +8,14 @@ import { Container } from '../../components/Container'
 import { PageHeader } from '../../components/PageHeader'
 import { PageLayout } from '../../components/PageLayout'
 import { TextField } from '../../components/TextField'
+import { CategoryField, TagsField } from '../../components/ProductFields'
 import { api } from '../../lib/api'
+import { ParticipantCard } from '../../components/ParticipantCard'
+import { PriceLevels, draftsFrom, sortDrafts, tiersFrom, validateTiers } from '../../components/PriceLevels'
+import type { TierDraft } from '../../components/PriceLevels'
 import { mediaUrl } from '../../lib/media'
 import { fieldErrorsOf, isApiError, useAppState } from '../../lib/app-state'
-import { formatDeliveryStatus, formatMoney, formatNumber, formatReceiptStatus } from '../../lib/format'
+import { formatNumber } from '../../lib/format'
 import type { ApiOrder, ApiProduct } from '../../types/catalog'
 import { StatusBadge } from '../OrdersPage'
 
@@ -19,6 +23,7 @@ const links = [
   { to: '/supplier', label: 'Products' },
   { to: '/supplier/orders', label: 'Orders' },
   { to: '/supplier/disputes', label: 'Disputes' },
+  { to: '/supplier/profile', label: 'Shop info' },
 ]
 
 export function SupplierProductsPage() {
@@ -125,8 +130,7 @@ function ProductForm({ product, onSaved }: { product: ApiProduct | null; onSaved
   const [tags, setTags] = useState('')
   const [unit, setUnit] = useState('')
   const [retailPrice, setRetailPrice] = useState('')
-  const [minQty, setMinQty] = useState('10')
-  const [unitPrice, setUnitPrice] = useState('')
+  const [tiers, setTiers] = useState<TierDraft[]>(() => draftsFrom(undefined))
   const [imageUrl, setImageUrl] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [formMessage, setFormMessage] = useState('')
@@ -140,8 +144,7 @@ function ProductForm({ product, onSaved }: { product: ApiProduct | null; onSaved
     setTags(product?.tags.join(', ') ?? '')
     setUnit(product?.unit ?? '')
     setRetailPrice(product ? String(product.retailPrice) : '')
-    setMinQty(product?.priceTiers[0] ? String(product.priceTiers[0].minQty) : '10')
-    setUnitPrice(product?.priceTiers[0] ? String(product.priceTiers[0].unitPrice) : '')
+    setTiers(draftsFrom(product?.priceTiers))
     setImageUrl(product?.imageUrl ?? '')
     setErrors({})
     setFormMessage('')
@@ -162,12 +165,17 @@ function ProductForm({ product, onSaved }: { product: ApiProduct | null; onSaved
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    setPending(true)
     setErrors({})
     setFormMessage('')
-    // The form edits the first tier only; keep the product's other tiers so a save doesn't wipe them.
-    const firstTier = { minQty: Number(minQty), unitPrice: Number(unitPrice) }
-    const otherTiers = (product?.priceTiers.slice(1) ?? []).filter((tier) => tier.minQty !== firstTier.minQty)
+    const sorted = sortDrafts(tiers)
+    setTiers(sorted)
+    const tierErrors = validateTiers(sorted)
+    if (Object.keys(tierErrors).length > 0) {
+      setErrors(tierErrors)
+      setFormMessage('Check the wholesale prices')
+      return
+    }
+    setPending(true)
     const body = {
       supplierId: product?.supplier.id ?? '',
       name: name.trim(),
@@ -177,7 +185,7 @@ function ProductForm({ product, onSaved }: { product: ApiProduct | null; onSaved
       unit: unit.trim(),
       retailPrice: Number(retailPrice),
       imageUrl: imageUrl || undefined,
-      priceTiers: [firstTier, ...otherTiers],
+      priceTiers: tiersFrom(sorted),
     }
     try {
       if (product) await api.updateSupplierProduct(product.id, body)
@@ -190,7 +198,7 @@ function ProductForm({ product, onSaved }: { product: ApiProduct | null; onSaved
         setTags('')
         setUnit('')
         setRetailPrice('')
-        setUnitPrice('')
+        setTiers(draftsFrom(undefined))
         setImageUrl('')
       }
     } catch (error) {
@@ -208,12 +216,11 @@ function ProductForm({ product, onSaved }: { product: ApiProduct | null; onSaved
         {formMessage && <p role="alert" className="text-sm text-danger">{formMessage}</p>}
         <TextField id="sp-name" label="Name" value={name} error={errors.name} onChange={(event) => setName(event.target.value)} />
         <TextField id="sp-description" label="Description" value={description} error={errors.description} onChange={(event) => setDescription(event.target.value)} />
-        <TextField id="sp-category" label="Category" value={category} error={errors.category} onChange={(event) => setCategory(event.target.value)} />
-        <TextField id="sp-tags" label="Tags" value={tags} error={errors.tags} onChange={(event) => setTags(event.target.value)} />
+        <CategoryField id="sp-category" value={category} error={errors.category} onChange={setCategory} />
+        <TagsField id="sp-tags" value={tags} error={errors.tags} onChange={setTags} />
         <TextField id="sp-unit" label="Unit" value={unit} error={errors.unit} onChange={(event) => setUnit(event.target.value)} />
         <TextField id="sp-retail" label="Retail price" type="number" min={0} step="0.01" value={retailPrice} error={errors.retailPrice} onChange={(event) => setRetailPrice(event.target.value)} />
-        <TextField id="sp-min" label="Wholesale minimum" type="number" min={1} value={minQty} error={errors['priceTiers.0.minQty']} onChange={(event) => setMinQty(event.target.value)} />
-        <TextField id="sp-price" label="Wholesale unit price" type="number" min={0} step="0.01" value={unitPrice} error={errors['priceTiers.0.unitPrice']} onChange={(event) => setUnitPrice(event.target.value)} />
+        <PriceLevels id="sp-tiers" tiers={tiers} onChange={setTiers} errors={errors} unit={unit} retailPrice={retailPrice} />
         <label className="block text-sm font-semibold text-ink-900">
           Photo
           <input
@@ -276,23 +283,26 @@ function OrderDesk() {
               <h2 className="mt-3 font-serif text-2xl text-ink-950">{order.product.name}</h2>
               <p className="mt-1 text-sm text-ink-700">{formatNumber(order.collectedQty)} / {formatNumber(order.moq)} {order.product.unit}</p>
               <ul className="mt-4 grid gap-3">
-                {(order.participants ?? []).map((participant) => (
-                  <li key={participant.id} className="rounded-md border border-ink-200 p-3">
-                    <p className="text-sm text-ink-800">
-                      {formatNumber(participant.quantity)} {order.product.unit}
-                      {participant.shippingAddress ? ` · ${participant.shippingAddress}` : ''}
-                      {` · ${participant.paymentStatus === 'paid' ? 'Paid' : 'Unpaid'}`}
-                      {` · Supplier: ${formatDeliveryStatus(participant.deliveryStatus)}`}
-                      {` · Buyer: ${formatReceiptStatus(participant.receiptStatus)}`}
-                      {participant.autoReceived ? ' (automatic)' : ''}
-                      {(participant.refundedAmount ?? 0) > 0 ? ` · Refunded ${formatMoney(participant.refundedAmount ?? 0)}` : ''}
-                    </p>
-                    <div className="mt-3 flex gap-2">
-                      <Button size="sm" disabled={updating !== '' || participant.paymentStatus !== 'paid' || participant.deliveryStatus !== 'pending'} onClick={() => void update(participant.id, true)}>Ship</Button>
-                      <Button size="sm" variant="secondary" disabled={updating !== '' || participant.paymentStatus !== 'paid' || participant.deliveryStatus !== 'shipped'} onClick={() => void update(participant.id, false)}>Order delivered</Button>
-                    </div>
-                  </li>
-                ))}
+                {(order.participants ?? []).map((participant, index) => {
+                  const canShip = participant.paymentStatus === 'paid' && participant.deliveryStatus === 'pending'
+                  const canDeliver = participant.paymentStatus === 'paid' && participant.deliveryStatus === 'shipped'
+                  return (
+                    <li key={participant.id}>
+                      <ParticipantCard
+                        participant={participant}
+                        unit={order.product.unit}
+                        index={index}
+                        actions={(canShip || canDeliver) && (
+                          canShip ? (
+                            <Button size="sm" disabled={updating !== ''} onClick={() => void update(participant.id, true)}>Mark as shipped</Button>
+                          ) : (
+                            <Button size="sm" disabled={updating !== ''} onClick={() => void update(participant.id, false)}>Mark as delivered</Button>
+                          )
+                        )}
+                      />
+                    </li>
+                  )
+                })}
               </ul>
             </Card>
           </li>

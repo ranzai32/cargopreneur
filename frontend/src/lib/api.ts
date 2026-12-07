@@ -1,4 +1,4 @@
-import type { AdminDispute, DisputeDetail, OpenDisputeInput, ResolveDisputeInput, ApiNotification, ApiOrder, ApiProduct, ApiReview, ApiSupplier, ApiUser, FieldErrors, ProductFilters, ProductPage } from '../types/catalog'
+import type { SupplierLogin, AdminDispute, DisputeDetail, OpenDisputeInput, ResolveDisputeInput, ApiNotification, ApiOrder, ApiProduct, ApiReview, ApiSupplier, ApiUser, FieldErrors, ProductFilters, ProductPage } from '../types/catalog'
 
 export const apiBase = resolveApiBase(import.meta.env.VITE_API_URL ?? 'http://localhost:8080')
 
@@ -91,6 +91,11 @@ export const api = {
   adminSuppliers: () => request<ApiSupplier[]>('/admin/suppliers'),
   createSupplier: (body: { name: string; description: string; region: string }) =>
     request<ApiSupplier>('/admin/suppliers', { method: 'POST', body }),
+  supplierLogins: () => request<SupplierLogin[]>('/admin/supplier-logins'),
+  assignSupplierLogin: (supplierId: string, email: string) =>
+    request<SupplierLogin>(`/admin/suppliers/${supplierId}/logins`, { method: 'POST', body: { email } }),
+  removeSupplierLogin: (supplierId: string, userId: string) =>
+    request<void>(`/admin/suppliers/${supplierId}/logins/${userId}`, { method: 'DELETE' }),
   verifySupplier: (id: string) => request<ApiSupplier>(`/admin/suppliers/${id}/verify`, { method: 'POST' }),
   createProduct: (body: {
     supplierId: string
@@ -114,6 +119,13 @@ export const api = {
   adminDisputes: () => request<AdminDispute[]>('/admin/disputes'),
   resolveDispute: (id: string, body: ResolveDisputeInput) =>
     request<AdminDispute>(`/admin/disputes/${id}/resolve`, { method: 'POST', body }),
+  changeQuantity: (id: string, quantity: number) =>
+    request<ApiOrder>(`/orders/${id}/participation`, { method: 'PUT', body: { quantity } }),
+  postDisputeMessage: (id: string, body: { message: string; photos: string[] }) =>
+    request<DisputeDetail>(`/disputes/${id}/messages`, { method: 'POST', body }),
+  supplierProfile: () => request<ApiSupplier>('/supplier/profile'),
+  updateSupplierProfile: (body: { description: string; contactEmail: string; contactPhone: string }) =>
+    request<ApiSupplier>('/supplier/profile', { method: 'PUT', body }),
   /** Photo upload for any signed-in user, e.g. dispute evidence. */
   uploadEvidence: (file: File) => uploadFile('/me/uploads', file),
   shipParticipation: (id: string) => request<ApiOrder>(`/admin/participations/${id}/ship`, { method: 'POST' }),

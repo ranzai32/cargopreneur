@@ -457,7 +457,7 @@ func adminRouter(catalog *memCatalog, orders *memOrders, users *fakeUsers, notif
 
 func assertSupplierShape(t *testing.T, supplier map[string]any) {
 	t.Helper()
-	if !sameStrings(mapKeys(supplier), []string{"description", "disputesLost", "disputesResolved", "id", "isVerified", "name", "productCount", "rating", "region", "reviewCount"}) {
+	if !sameStrings(mapKeys(supplier), []string{"contactEmail", "contactPhone", "description", "disputesLost", "disputesResolved", "id", "isVerified", "name", "productCount", "rating", "region", "reviewCount"}) {
 		t.Fatalf("supplier keys = %#v", mapKeys(supplier))
 	}
 }

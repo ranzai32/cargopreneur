@@ -20,6 +20,7 @@ type DisputeStore interface {
 	RespondToDispute(ctx context.Context, disputeID, supplierID uuid.UUID, input domain.DisputeResponse) (domain.DisputeDetail, error)
 	ResolveDispute(ctx context.Context, disputeID uuid.UUID, resolution domain.DisputeResolution) (domain.DisputeDetail, error)
 	ListDisputes(ctx context.Context, filter domain.DisputeFilter) ([]domain.DisputeDetail, error)
+	PostDisputeMessage(ctx context.Context, disputeID uuid.UUID, author domain.User, input domain.DisputeResponse) (domain.DisputeDetail, error)
 }
 
 type DisputeHandler struct {
@@ -53,7 +54,7 @@ func (h DisputeHandler) Open(w http.ResponseWriter, r *http.Request) {
 	if h.writeDisputeError(w, err, "Order not found", "open dispute") {
 		return
 	}
-	writeJSON(w, http.StatusCreated, order.JSON())
+	writeJSON(w, http.StatusCreated, order.PublicJSON(&user.ID))
 }
 
 // Withdraw: POST /disputes/{id}/withdraw, by the buyer who opened it.
@@ -73,7 +74,37 @@ func (h DisputeHandler) Withdraw(w http.ResponseWriter, r *http.Request) {
 	if h.writeDisputeError(w, err, "Dispute not found", "withdraw dispute") {
 		return
 	}
-	writeJSON(w, http.StatusOK, order.JSON())
+	writeJSON(w, http.StatusOK, order.PublicJSON(&user.ID))
+}
+
+// Message: POST /disputes/{id}/messages, a reply by the buyer who opened the
+// dispute, the supplier, or an admin, while it is open.
+func (h DisputeHandler) Message(w http.ResponseWriter, r *http.Request) {
+	user, ok := userFrom(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "Authentication required", nil)
+		return
+	}
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var body domain.DisputeMessageBody
+	if err := decodeJSON(w, r, &body); err != nil {
+		return
+	}
+	input, fieldErrors := domain.ParseDisputeMessage(body)
+	if len(fieldErrors) > 0 {
+		writeValidation(w, fieldErrors)
+		return
+	}
+	ctx := domain.WithNoticeLog(r.Context())
+	detail, err := h.store.PostDisputeMessage(ctx, id, user, input)
+	dispatchNotices(ctx, h.notifier)
+	if h.writeDisputeError(w, err, "Dispute not found", "post dispute message") {
+		return
+	}
+	writeJSON(w, http.StatusCreated, detail.JSON())
 }
 
 // SupplierList: GET /supplier/disputes, disputes on the supplier's orders.

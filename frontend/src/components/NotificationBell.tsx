@@ -160,6 +160,7 @@ export function NotificationBell() {
 
 /** Dispute news goes to the dispute desk for suppliers and admins, otherwise the order. */
 function notificationLink(item: { kind: string; orderId: string }, role: string | undefined) {
+  if (item.kind.startsWith('supplier_') && role === 'supplier') return '/supplier/orders'
   if (item.kind.startsWith('dispute_')) {
     if (role === 'admin') return '/admin/disputes'
     if (role === 'supplier') return '/supplier/disputes'

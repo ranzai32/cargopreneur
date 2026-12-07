@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
-import { DisputeStatusBadge, DisputeThread } from '../../components/Disputes'
+import { DisputeReply, DisputeStatusBadge, DisputeThread } from '../../components/Disputes'
+import { api } from '../../lib/api'
 import { fieldErrorsOf, isApiError, useAppState } from '../../lib/app-state'
 import { cn, formatDeliveryStatus, formatMoney, formatQuantity, formatReceiptStatus } from '../../lib/format'
 import type { AdminDispute, DisputeDecision } from '../../types/catalog'
@@ -167,6 +168,14 @@ function AdminDisputeCard({ dispute, onResolved }: { dispute: AdminDispute; onRe
         <Fact label="Delivery" value={`${formatDeliveryStatus(dispute.deliveryStatus || null)} · ${formatReceiptStatus(dispute.receiptStatus || null)}`} />
       </dl>
       <DisputeThread dispute={dispute} buyerLabel={dispute.businessName || 'Buyer'} />
+      {dispute.status === 'open' && (
+        <DisputeReply
+          disputeId={dispute.id}
+          upload={api.uploadEvidence}
+          placeholder="Ask either side for more details. Both see it."
+          onPosted={(messages) => onResolved({ ...dispute, messages })}
+        />
+      )}
       {dispute.status === 'open' && (
         <div className="mt-5 grid gap-3 border-t border-ink-200 pt-4">
           {!dispute.supplierResponse && (

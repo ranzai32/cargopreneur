@@ -10,7 +10,9 @@ import { fieldErrorsOf, isApiError, useAppState } from '../lib/app-state'
 import { quoteQuantity } from '../lib/pricing'
 import { daysUntil, disputeCategories, formatDaysLeft, formatDeliveryStatus, formatMoney, formatNumber, formatQuantity, formatReceiptStatus } from '../lib/format'
 import { mediaUrl } from '../lib/media'
-import { DisputeStatusBadge, DisputeThread, PhotoPicker } from '../components/Disputes'
+import { DisputeReply, DisputeStatusBadge, DisputeThread, PhotoPicker } from '../components/Disputes'
+import { SupplierContact } from '../components/SupplierContact'
+import { OtherBuyers, QuantityEditor } from '../components/OrderParticipation'
 import { api } from '../lib/api'
 import type { ApiOrder, DisputeCategory } from '../types/catalog'
 
@@ -19,7 +21,9 @@ export function OrderPage() {
   const navigate = useNavigate()
   const { user, loadOrder, joinOrder, receiveOrder } = useAppState()
   const [order, setOrder] = useState<ApiOrder | null>(null)
-  const [quantity, setQuantity] = useState(1)
+  // Kept as text so the field can be cleared while typing (e.g. to replace 1 with 25).
+  const [quantityText, setQuantityText] = useState('1')
+  const [quantityError, setQuantityError] = useState('')
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [pending, setPending] = useState(false)
@@ -54,7 +58,7 @@ export function OrderPage() {
   const tiers = order.product.priceTiers.map((tier) => ({ minQty: tier.minQty, price: tier.unitPrice }))
   const quote = quoteQuantity({
     collectedQty: order.collectedQty,
-    yourQty: quantity,
+    yourQty: wholeNumber(quantityText) ?? 0,
     minimumQty: order.moq,
     retailPrice: order.product.retailPrice,
     tiers,
@@ -77,6 +81,12 @@ export function OrderPage() {
   }
 
   async function handleJoin() {
+    const quantity = wholeNumber(quantityText)
+    if (quantity === null || quantity < 1) {
+      setQuantityError('Enter a quantity of at least 1')
+      return
+    }
+    setQuantityError('')
     setPending(true)
     setMessage('')
     try {
@@ -136,7 +146,8 @@ export function OrderPage() {
             {canPay ? (
               <>
                 <h2 className="font-serif text-2xl text-ink-950">Ready to check out</h2>
-                <p className="mt-3 text-ink-700">You joined with {formatQuantity(order.yourQuantity ?? 0, order.product.unit)}. Address, delivery, and payment are on their own screen.</p>
+                <QuantityEditor order={order} onChange={(updated, note) => { setOrder(updated); setMessage(note) }} />
+                <p className="mt-3 text-ink-700">Address, delivery, and payment are on their own screen.</p>
                 <Button className="mt-4 w-full" to={`/orders/${order.id}/checkout`}>Continue to checkout</Button>
               </>
             ) : paid ? (
@@ -160,7 +171,7 @@ export function OrderPage() {
                 )}
                 {received && (
                   <p className="mt-3 text-sm text-ink-800">
-                    {ownParticipation(order)?.autoReceived
+                    {order.yourAutoReceived
                       ? 'Receipt was confirmed automatically 7 days after delivery.'
                       : 'You confirmed receipt.'}
                     {' '}The order is complete when every participant has done the same and no dispute is open.
@@ -175,7 +186,7 @@ export function OrderPage() {
             ) : joined && open ? (
               <>
                 <h2 className="font-serif text-2xl text-ink-950">Waiting for the pool</h2>
-                <p className="mt-3 text-ink-700">You joined with {formatQuantity(order.yourQuantity ?? 0, order.product.unit)}.</p>
+                <QuantityEditor order={order} onChange={(updated, note) => { setOrder(updated); setMessage(note) }} />
                 <p className="mt-3 text-sm text-ink-700">The address field stays closed until the collected quantity reaches the minimum. OpenStreetMap suggestions appear on that step, not while the order is still open.</p>
               </>
             ) : open ? (
@@ -187,7 +198,25 @@ export function OrderPage() {
                   ) : (
                     <>
                       <label className="block text-sm font-semibold text-ink-900" htmlFor="join-qty">Quantity</label>
-                      <input id="join-qty" type="number" min={1} value={quantity} onChange={(event) => setQuantity(Math.max(1, Number(event.target.value) || 1))} className="mt-1.5 h-11 w-full rounded-md border border-ink-300 px-3" />
+                      <input
+                        id="join-qty"
+                        type="number"
+                        min={1}
+                        step={1}
+                        inputMode="numeric"
+                        value={quantityText}
+                        aria-invalid={Boolean(quantityError)}
+                        aria-describedby={quantityError ? 'join-qty-error' : undefined}
+                        onChange={(event) => {
+                          setQuantityText(event.target.value)
+                          setQuantityError('')
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') void handleJoin()
+                        }}
+                        className={`mt-1.5 h-11 w-full rounded-md border px-3 ${quantityError ? 'border-danger' : 'border-ink-300'}`}
+                      />
+                      {quantityError && <p id="join-qty-error" className="mt-1 text-sm text-danger">{quantityError}</p>}
                       <p className="mt-3 text-sm text-ink-700">
                         {quote.unitPrice === null
                           ? `${formatQuantity(quote.shortfallToMinimum, order.product.unit)} still needed before anyone pays.`
@@ -209,6 +238,8 @@ export function OrderPage() {
             {message && <p role="status" className="mt-3 text-sm text-ink-800">{message}</p>}
           </Card>
         </div>
+        {order.yourQuantity ? <SupplierContact supplierId={order.product.supplier.id} supplierName={order.product.supplier.name} /> : null}
+        {order.yourQuantity ? <OtherBuyers order={order} /> : null}
         {(canDispute || (order.disputes ?? []).length > 0) && (
           <BuyerDisputes order={order} canDispute={canDispute} onChange={setOrder} />
         )}
@@ -256,13 +287,6 @@ function closedCopy(status: ApiOrder['status']) {
   if (status === 'paid') return 'Everyone has paid. The supplier is shipping.'
   if (status === 'confirmed') return 'The minimum was reached. Participants can pay from their own accounts.'
   return 'The deadline passed before the minimum. Nobody has to buy.'
-}
-
-function ownParticipation(order: ApiOrder) {
-  // The API lists participants without owners; match the viewer's quantity and payment.
-  return (order.participants ?? []).find(
-    (part) => part.quantity === order.yourQuantity && part.paymentStatus === order.yourPaymentStatus,
-  )
 }
 
 function BuyerDisputes({ order, canDispute, onChange }: { order: ApiOrder; canDispute: boolean; onChange: (order: ApiOrder) => void }) {
@@ -323,9 +347,22 @@ function BuyerDisputes({ order, canDispute, onChange }: { order: ApiOrder; canDi
               <DisputeStatusBadge dispute={dispute} />
               <DisputeThread dispute={dispute} buyerLabel="You" />
               {dispute.status === 'open' && (
-                <Button className="mt-3" size="sm" variant="secondary" disabled={pending} onClick={() => void handleWithdraw(dispute.id)}>
-                  Withdraw dispute
-                </Button>
+                <>
+                  <DisputeReply
+                    disputeId={dispute.id}
+                    upload={api.uploadEvidence}
+                    placeholder="Answer the supplier, or add what happened since."
+                    onPosted={(messages) => onChange({
+                      ...order,
+                      disputes: disputes.map((item) => (item.id === dispute.id ? { ...item, messages } : item)),
+                    })}
+                  />
+                  <div className="mt-3 border-t border-ink-200 pt-3">
+                    <Button size="sm" variant="secondary" disabled={pending} onClick={() => void handleWithdraw(dispute.id)}>
+                      Withdraw dispute
+                    </Button>
+                  </div>
+                </>
               )}
             </li>
           ))}
@@ -372,4 +409,11 @@ function BuyerDisputes({ order, canDispute, onChange }: { order: ApiOrder; canDi
       )}
     </Card>
   )
+}
+
+/** A positive whole number typed into a field, or null if it isn't one. */
+function wholeNumber(text: string): number | null {
+  const trimmed = text.trim()
+  if (!/^\d+$/.test(trimmed)) return null
+  return Number(trimmed)
 }

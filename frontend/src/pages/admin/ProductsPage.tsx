@@ -3,15 +3,16 @@ import type { FormEvent } from 'react'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { SelectField, TextField } from '../../components/TextField'
+import { CategoryField, TagsField } from '../../components/ProductFields'
 import { fieldErrorsOf, isApiError, useAppState } from '../../lib/app-state'
 import { api } from '../../lib/api'
 import { mediaUrl } from '../../lib/media'
 import type { ApiSupplier } from '../../types/catalog'
 import { AdminFrame } from './AdminFrame'
 
-type TierDraft = { minQty: string; unitPrice: string }
 
-const emptyTier = (): TierDraft => ({ minQty: '', unitPrice: '' })
+import { PriceLevels, draftsFrom, sortDrafts, tiersFrom, validateTiers } from '../../components/PriceLevels'
+import type { TierDraft } from '../../components/PriceLevels'
 
 export function AdminProductsPage() {
   return (
@@ -36,7 +37,7 @@ function ProductManager() {
   const [retailPrice, setRetailPrice] = useState('')
   const [photo, setPhoto] = useState<File | null>(null)
   const [preview, setPreview] = useState('')
-  const [tiers, setTiers] = useState<TierDraft[]>([emptyTier()])
+  const [tiers, setTiers] = useState<TierDraft[]>(() => draftsFrom(undefined))
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [message, setMessage] = useState('')
   const [problem, setProblem] = useState(false)
@@ -65,12 +66,6 @@ function ProductManager() {
     }
   }, [loadAdminSuppliers])
 
-  function updateTier(index: number, key: keyof TierDraft, value: string) {
-    setTiers((current) => current.map((tier, tierIndex) => (
-      tierIndex === index ? { ...tier, [key]: value } : tier
-    )))
-  }
-
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     const nextErrors: Record<string, string> = {}
@@ -81,24 +76,9 @@ function ProductManager() {
     if (retailPrice.trim() === '' || Number.isNaN(Number(retailPrice)) || Number(retailPrice) < 0) {
       nextErrors.retailPrice = 'Enter a retail price of 0 or more'
     }
-    if (tiers.length === 0) nextErrors.priceTiers = 'Add at least one price tier'
-    const seen = new Set<number>()
-    let duplicate = false
-    tiers.forEach((tier, index) => {
-      const minQty = Number(tier.minQty)
-      if (tier.minQty.trim() === '' || !Number.isInteger(minQty) || minQty < 1) {
-        nextErrors[`priceTiers.${index}.minQty`] = 'Enter a minimum quantity of at least 1'
-      } else if (seen.has(minQty)) {
-        duplicate = true
-      } else {
-        seen.add(minQty)
-      }
-      const unitPrice = Number(tier.unitPrice)
-      if (tier.unitPrice.trim() === '' || Number.isNaN(unitPrice) || unitPrice < 0) {
-        nextErrors[`priceTiers.${index}.unitPrice`] = 'Enter a unit price of 0 or more'
-      }
-    })
-    if (duplicate) nextErrors.priceTiers = 'Each minimum quantity can only be used once'
+    const sorted = sortDrafts(tiers)
+    setTiers(sorted)
+    Object.assign(nextErrors, validateTiers(sorted))
     setFieldErrors(nextErrors)
     setProblem(false)
     setMessage('')
@@ -115,7 +95,7 @@ function ProductManager() {
         unit: unit.trim(),
         retailPrice: Number(retailPrice),
         imageUrl,
-        priceTiers: tiers.map((tier) => ({ minQty: Number(tier.minQty), unitPrice: Number(tier.unitPrice) })),
+        priceTiers: tiersFrom(sorted),
       })
       setName('')
       setDescription('')
@@ -125,7 +105,7 @@ function ProductManager() {
       setRetailPrice('')
       setPhoto(null)
       setPreview('')
-      setTiers([emptyTier()])
+      setTiers(draftsFrom(undefined))
       setProblem(false)
       setMessage(`${created.name} was added.`)
     } catch (error) {
@@ -179,46 +159,11 @@ function ProductManager() {
         </label>
         <TextField id="product-name" label="Name" value={name} error={fieldErrors.name} onChange={(event) => setName(event.target.value)} />
         <TextField id="product-description" label="Description" value={description} error={fieldErrors.description} onChange={(event) => setDescription(event.target.value)} />
-        <TextField id="product-category" label="Category" value={category} error={fieldErrors.category} onChange={(event) => setCategory(event.target.value)} />
-        <TextField id="product-tags" label="Tags" value={tags} placeholder="mailer, boxes" error={fieldErrors.tags} onChange={(event) => setTags(event.target.value)} />
+        <CategoryField id="product-category" value={category} error={fieldErrors.category} onChange={setCategory} />
+        <TagsField id="product-tags" value={tags} error={fieldErrors.tags} onChange={setTags} />
         <TextField id="product-unit" label="Unit" value={unit} placeholder="carton" error={fieldErrors.unit} onChange={(event) => setUnit(event.target.value)} />
         <TextField id="product-retail" label="Retail price" type="number" min={0} step="0.01" value={retailPrice} error={fieldErrors.retailPrice} onChange={(event) => setRetailPrice(event.target.value)} />
-        <fieldset className="grid gap-4">
-          <legend className="text-sm font-semibold text-ink-900">Price tiers</legend>
-          {fieldErrors.priceTiers && <p className="text-sm text-danger">{fieldErrors.priceTiers}</p>}
-          {tiers.map((tier, index) => (
-            <div key={index} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-              <TextField
-                id={`tier-min-${index}`}
-                label={index === 0 ? 'Minimum quantity' : `Minimum quantity ${index + 1}`}
-                type="number"
-                min={1}
-                step={1}
-                value={tier.minQty}
-                error={fieldErrors[`priceTiers.${index}.minQty`]}
-                onChange={(event) => updateTier(index, 'minQty', event.target.value)}
-              />
-              <TextField
-                id={`tier-price-${index}`}
-                label="Unit price"
-                type="number"
-                min={0}
-                step="0.01"
-                value={tier.unitPrice}
-                error={fieldErrors[`priceTiers.${index}.unitPrice`]}
-                onChange={(event) => updateTier(index, 'unitPrice', event.target.value)}
-              />
-              {tiers.length > 1 && (
-                <Button variant="ghost" className="mb-0.5" onClick={() => setTiers((current) => current.filter((_, tierIndex) => tierIndex !== index))}>
-                  Remove
-                </Button>
-              )}
-            </div>
-          ))}
-          <Button variant="secondary" onClick={() => setTiers((current) => [...current, emptyTier()])}>
-            Add a tier
-          </Button>
-        </fieldset>
+        <PriceLevels id="product-tiers" tiers={tiers} onChange={setTiers} errors={fieldErrors} unit={unit} retailPrice={retailPrice} />
         <Button type="submit" disabled={pending}>{pending ? 'Adding…' : 'Add product'}</Button>
       </form>
     </Card>

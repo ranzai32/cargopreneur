@@ -69,6 +69,8 @@ func main() {
 		Supplier:      db,
 		Addresses:     db,
 		Disputes:      db,
+		Logins:        db,
+		Profiles:      db,
 	})
 
 	server := &http.Server{

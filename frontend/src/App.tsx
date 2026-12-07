@@ -20,6 +20,7 @@ import { RegisterPage } from './pages/RegisterPage'
 import { SupplierPage } from './pages/SupplierPage'
 import { SupplierOrdersPage, SupplierProductsPage } from './pages/supplier/ShopPage'
 import { SupplierDisputesPage } from './pages/supplier/DisputesPage'
+import { SupplierProfilePage } from './pages/supplier/ProfilePage'
 import { StubPage } from './pages/StubPage'
 
 function ScrollToHash() {
@@ -55,6 +56,7 @@ export function App() {
           <Route path="/supplier" element={<SupplierProductsPage />} />
           <Route path="/supplier/orders" element={<SupplierOrdersPage />} />
           <Route path="/supplier/disputes" element={<SupplierDisputesPage />} />
+          <Route path="/supplier/profile" element={<SupplierProfilePage />} />
           <Route path="/orders" element={<OrdersPage />} />
           <Route path="/orders/new" element={<CreateOrderPage />} />
           <Route path="/orders/:orderId/checkout" element={<CheckoutPage />} />

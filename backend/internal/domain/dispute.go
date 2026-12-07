@@ -72,25 +72,46 @@ type Dispute struct {
 	Outcome             string
 	CreatedAt           time.Time
 	ResolvedAt          *time.Time
+	Messages            []DisputeMessage
+}
+
+// DisputeMessage is one post in a dispute's conversation.
+type DisputeMessage struct {
+	ID         uuid.UUID
+	AuthorRole string
+	AuthorName string
+	Body       string
+	Photos     []string
+	CreatedAt  time.Time
+}
+
+type DisputeMessageJSON struct {
+	ID         uuid.UUID `json:"id"`
+	AuthorRole string    `json:"authorRole"`
+	AuthorName string    `json:"authorName"`
+	Body       string    `json:"body"`
+	Photos     []string  `json:"photos"`
+	CreatedAt  time.Time `json:"createdAt"`
 }
 
 type DisputeJSON struct {
-	ID                  uuid.UUID  `json:"id"`
-	OrderID             uuid.UUID  `json:"orderId"`
-	OpenedBy            uuid.UUID  `json:"openedBy"`
-	BusinessName        string     `json:"businessName"`
-	Category            string     `json:"category"`
-	Reason              string     `json:"reason"`
-	Photos              []string   `json:"photos"`
-	Status              string     `json:"status"`
-	SupplierResponse    string     `json:"supplierResponse"`
-	SupplierPhotos      []string   `json:"supplierPhotos"`
-	SupplierRespondedAt *time.Time `json:"supplierRespondedAt"`
-	Decision            string     `json:"decision"`
-	RefundAmount        float64    `json:"refundAmount"`
-	Outcome             string     `json:"outcome"`
-	CreatedAt           time.Time  `json:"createdAt"`
-	ResolvedAt          *time.Time `json:"resolvedAt"`
+	ID                  uuid.UUID            `json:"id"`
+	OrderID             uuid.UUID            `json:"orderId"`
+	OpenedBy            uuid.UUID            `json:"openedBy"`
+	BusinessName        string               `json:"businessName"`
+	Category            string               `json:"category"`
+	Reason              string               `json:"reason"`
+	Photos              []string             `json:"photos"`
+	Status              string               `json:"status"`
+	SupplierResponse    string               `json:"supplierResponse"`
+	SupplierPhotos      []string             `json:"supplierPhotos"`
+	SupplierRespondedAt *time.Time           `json:"supplierRespondedAt"`
+	Decision            string               `json:"decision"`
+	RefundAmount        float64              `json:"refundAmount"`
+	Outcome             string               `json:"outcome"`
+	CreatedAt           time.Time            `json:"createdAt"`
+	ResolvedAt          *time.Time           `json:"resolvedAt"`
+	Messages            []DisputeMessageJSON `json:"messages"`
 }
 
 // DisputeDetail is a dispute with what an admin or supplier needs to judge it:
@@ -193,7 +214,23 @@ func (d Dispute) JSON() DisputeJSON {
 		Outcome:             d.Outcome,
 		CreatedAt:           d.CreatedAt.UTC(),
 		ResolvedAt:          utcPointer(d.ResolvedAt),
+		Messages:            messagesJSON(d.Messages),
 	}
+}
+
+func messagesJSON(messages []DisputeMessage) []DisputeMessageJSON {
+	encoded := make([]DisputeMessageJSON, 0, len(messages))
+	for _, message := range messages {
+		encoded = append(encoded, DisputeMessageJSON{
+			ID:         message.ID,
+			AuthorRole: message.AuthorRole,
+			AuthorName: message.AuthorName,
+			Body:       message.Body,
+			Photos:     nonNil(message.Photos),
+			CreatedAt:  message.CreatedAt.UTC(),
+		})
+	}
+	return encoded
 }
 
 func (d DisputeDetail) JSON() DisputeDetailJSON {

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -18,6 +19,7 @@ type OrderStore interface {
 	FindOrder(ctx context.Context, id uuid.UUID, viewerID *uuid.UUID) (domain.Order, error)
 	CreateOrder(ctx context.Context, input domain.NewOrder) (domain.Order, error)
 	JoinOrder(ctx context.Context, orderID, userID uuid.UUID, quantity int) (domain.Order, error)
+	ChangeQuantity(ctx context.Context, orderID, userID uuid.UUID, quantity int) (domain.Order, error)
 	PayOrder(ctx context.Context, orderID, userID uuid.UUID, shippingAddress, deliveryMethod string) (domain.Order, error)
 	CancelOrder(ctx context.Context, id uuid.UUID, viewerID *uuid.UUID) (domain.Order, error)
 	ShipParticipation(ctx context.Context, participationID uuid.UUID, viewerID *uuid.UUID) (domain.Order, error)
@@ -48,7 +50,7 @@ func (h OrderHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	encoded := make([]domain.OrderJSON, 0, len(orders))
 	for _, order := range orders {
-		encoded = append(encoded, order.JSON())
+		encoded = append(encoded, order.PublicJSON(h.viewerID(r)))
 	}
 	writeJSON(w, http.StatusOK, encoded)
 }
@@ -70,7 +72,7 @@ func (h OrderHandler) Get(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Something went wrong", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, order.JSON())
+	writeJSON(w, http.StatusOK, order.PublicJSON(h.viewerID(r)))
 }
 
 func (h OrderHandler) Create(w http.ResponseWriter, r *http.Request) {
@@ -104,7 +106,51 @@ func (h OrderHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Something went wrong", nil)
 		return
 	}
-	writeJSON(w, http.StatusCreated, order.JSON())
+	writeJSON(w, http.StatusCreated, order.PublicJSON(h.viewerID(r)))
+}
+
+// ChangeQuantity: PUT /orders/{id}/participation, while the order is open.
+func (h OrderHandler) ChangeQuantity(w http.ResponseWriter, r *http.Request) {
+	user, ok := userFrom(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "Authentication required", nil)
+		return
+	}
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var body domain.JoinOrderBody
+	if err := decodeJSON(w, r, &body); err != nil {
+		return
+	}
+	quantity, fieldErrors := domain.ParseJoinOrder(body)
+	if len(fieldErrors) > 0 {
+		writeValidation(w, fieldErrors)
+		return
+	}
+	ctx := domain.WithNoticeLog(r.Context())
+	order, err := h.orders.ChangeQuantity(ctx, id, user.ID, quantity)
+	h.dispatchNotices(ctx)
+	var below domain.BelowMinimumError
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		writeError(w, http.StatusNotFound, "Order not found", nil)
+	case errors.As(err, &below):
+		message := fmt.Sprintf("Enter at least %d so the order stays above the supplier minimum", below.Least)
+		writeError(w, http.StatusUnprocessableEntity, message, map[string]string{"quantity": message})
+	case errors.Is(err, domain.ErrQuantityLocked):
+		writeError(w, http.StatusBadRequest, "Someone already paid, so quantities can no longer change", nil)
+	case errors.Is(err, domain.ErrOrderClosed):
+		writeError(w, http.StatusBadRequest, "The quantity can no longer change for this order", nil)
+	case errors.Is(err, domain.ErrNotParticipant):
+		writeError(w, http.StatusForbidden, "You are not part of this order", nil)
+	case err != nil:
+		slog.Error("change quantity", "error", err)
+		writeError(w, http.StatusInternalServerError, "Something went wrong", nil)
+	default:
+		writeJSON(w, http.StatusOK, order.PublicJSON(&user.ID))
+	}
 }
 
 func (h OrderHandler) Join(w http.ResponseWriter, r *http.Request) {
@@ -148,7 +194,7 @@ func (h OrderHandler) Join(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Something went wrong", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, order.JSON())
+	writeJSON(w, http.StatusOK, order.PublicJSON(h.viewerID(r)))
 }
 
 func (h OrderHandler) Pay(w http.ResponseWriter, r *http.Request) {
@@ -198,7 +244,7 @@ func (h OrderHandler) Pay(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Something went wrong", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, order.JSON())
+	writeJSON(w, http.StatusOK, order.PublicJSON(h.viewerID(r)))
 }
 
 func (h OrderHandler) Receive(w http.ResponseWriter, r *http.Request) {
@@ -231,7 +277,7 @@ func (h OrderHandler) Receive(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Something went wrong", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, order.JSON())
+	writeJSON(w, http.StatusOK, order.PublicJSON(h.viewerID(r)))
 }
 
 func (h OrderHandler) dispatchNotices(ctx context.Context) {

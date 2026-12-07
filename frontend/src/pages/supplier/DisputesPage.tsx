@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
-import { DisputeStatusBadge, DisputeThread, PhotoPicker } from '../../components/Disputes'
+import { DisputeReply, DisputeStatusBadge, DisputeThread, PhotoPicker } from '../../components/Disputes'
 import { api } from '../../lib/api'
 import { fieldErrorsOf, isApiError } from '../../lib/app-state'
 import { formatDeliveryStatus, formatMoney, formatQuantity, formatReceiptStatus } from '../../lib/format'
@@ -133,6 +133,14 @@ function SupplierDisputeCard({ dispute, onChange }: { dispute: DisputeDetail; on
           <p className="text-xs text-ink-600">You can respond once. The buyer and admins are notified.</p>
           <Button type="submit" className="w-fit" disabled={pending}>{pending ? 'Sending…' : 'Send response'}</Button>
         </form>
+      )}
+      {dispute.status === 'open' && !canRespond && (
+        <DisputeReply
+          disputeId={dispute.id}
+          upload={api.supplierUpload}
+          placeholder="Answer the buyer or the admin."
+          onPosted={(messages) => onChange({ ...dispute, messages })}
+        />
       )}
     </Card>
   )

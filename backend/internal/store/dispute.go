@@ -70,6 +70,12 @@ func attachDisputes(ctx context.Context, db orderDB, orders []domain.Order, view
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list disputes: %w", err)
 	}
+	rows.Close()
+	for i := range orders {
+		if err := attachMessages(ctx, db, orders[i].Disputes); err != nil {
+			return nil, err
+		}
+	}
 	return orders, nil
 }
 
@@ -466,7 +472,128 @@ func queryDisputeDetails(ctx context.Context, db orderDB, sql string, args ...an
 		}
 		items = append(items, d)
 	}
+	disputes := make([]domain.Dispute, len(items))
+	for i := range items {
+		disputes[i] = items[i].Dispute
+	}
+	if err := attachMessages(ctx, db, disputes); err != nil {
+		return nil, err
+	}
+	for i := range items {
+		items[i].Messages = disputes[i].Messages
+	}
 	return items, nil
+}
+
+// PostDisputeMessage adds a reply to an open dispute. The buyer who opened
+// it, the supplier's logins and admins can post; everyone else gets
+// ErrNotFound. The other sides are notified.
+func (s *Store) PostDisputeMessage(ctx context.Context, disputeID uuid.UUID, author domain.User, input domain.DisputeResponse) (domain.DisputeDetail, error) {
+	var detail domain.DisputeDetail
+	var denied error
+	err := s.withOrderTx(ctx, func(tx pgx.Tx) ([]domain.Notice, error) {
+		head, err := lockDispute(ctx, tx, disputeID)
+		if err != nil {
+			return nil, err
+		}
+		role := ""
+		switch {
+		case author.Role == domain.RoleAdmin:
+			role = domain.RoleAdmin
+		case author.Role == domain.RoleSupplier && author.SupplierID != nil && *author.SupplierID == head.SupplierID:
+			role = domain.RoleSupplier
+		case author.ID == head.OpenedBy:
+			role = "buyer"
+		default:
+			return nil, domain.ErrNotFound
+		}
+		if head.Status != domain.DisputeOpen {
+			denied = domain.ErrDisputeClosed
+			return nil, nil
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO dispute_messages (dispute_id, author_id, author_role, body, photos)
+			VALUES ($1, $2, $3, $4, $5)
+		`, disputeID, author.ID, role, input.Response, nonNilStrings(input.Photos)); err != nil {
+			return nil, fmt.Errorf("insert dispute message: %w", err)
+		}
+		suppliers, err := supplierUserIDs(ctx, tx, head.OrderID)
+		if err != nil {
+			return nil, err
+		}
+		admins, err := adminIDs(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		var recipients []uuid.UUID
+		switch role {
+		case "buyer":
+			recipients = append(suppliers, admins...)
+		case domain.RoleSupplier:
+			recipients = append([]uuid.UUID{head.OpenedBy}, admins...)
+		default:
+			recipients = append([]uuid.UUID{head.OpenedBy}, suppliers...)
+		}
+		detail, err = loadDisputeDetail(ctx, tx, disputeID)
+		return []domain.Notice{{Kind: domain.NoticeDisputeMessage, OrderID: head.OrderID, UserIDs: withoutID(recipients, author.ID)}}, err
+	})
+	if err != nil {
+		return domain.DisputeDetail{}, err
+	}
+	if denied != nil {
+		return domain.DisputeDetail{}, denied
+	}
+	return detail, nil
+}
+
+func attachMessages(ctx context.Context, db orderDB, disputes []domain.Dispute) error {
+	if len(disputes) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, len(disputes))
+	index := make(map[uuid.UUID]int, len(disputes))
+	for i := range disputes {
+		ids[i] = disputes[i].ID
+		index[disputes[i].ID] = i
+		disputes[i].Messages = []domain.DisputeMessage{}
+	}
+	rows, err := db.Query(ctx, `
+		SELECT m.id, m.dispute_id, m.author_role,
+		       CASE WHEN m.author_role = 'supplier' THEN COALESCE(s.name, u.business_name)
+		            WHEN m.author_role = 'admin' THEN 'CargoPrener admin'
+		            ELSE u.business_name END,
+		       m.body, m.photos, m.created_at
+		FROM dispute_messages m
+		JOIN users u ON u.id = m.author_id
+		LEFT JOIN suppliers s ON s.id = u.supplier_id
+		WHERE m.dispute_id = ANY($1)
+		ORDER BY m.created_at ASC, m.id ASC
+	`, ids)
+	if err != nil {
+		return fmt.Errorf("list dispute messages: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var message domain.DisputeMessage
+		var disputeID uuid.UUID
+		if err := rows.Scan(&message.ID, &disputeID, &message.AuthorRole, &message.AuthorName, &message.Body, &message.Photos, &message.CreatedAt); err != nil {
+			return fmt.Errorf("scan dispute message: %w", err)
+		}
+		if slot, ok := index[disputeID]; ok {
+			disputes[slot].Messages = append(disputes[slot].Messages, message)
+		}
+	}
+	return rows.Err()
+}
+
+func withoutID(ids []uuid.UUID, skip uuid.UUID) []uuid.UUID {
+	kept := make([]uuid.UUID, 0, len(ids))
+	for _, id := range ids {
+		if id != skip {
+			kept = append(kept, id)
+		}
+	}
+	return kept
 }
 
 func scanDispute(row rowScanner) (domain.Dispute, error) {
