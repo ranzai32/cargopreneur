@@ -1,6 +1,23 @@
 import type { AdminDispute, DisputeDecision, ApiNotification, ApiOrder, ApiProduct, ApiReview, ApiSupplier, ApiUser, FieldErrors, ProductFilters, ProductPage } from '../types/catalog'
 
-export const apiBase = import.meta.env.VITE_API_URL ?? 'http://localhost:8080'
+export const apiBase = resolveApiBase(import.meta.env.VITE_API_URL ?? 'http://localhost:8080')
+
+// nginx serves the API under /api on the site's own address (see nginx.conf).
+// A build configured with just the site's address, e.g. VITE_API_URL=http://203.0.113.5,
+// would send API calls to page routes and get HTML back, so add /api for it.
+function resolveApiBase(configured: string) {
+  if (typeof window === 'undefined') return configured
+  try {
+    const url = new URL(configured, window.location.origin)
+    if (url.origin === window.location.origin && (url.pathname === '' || url.pathname === '/')) {
+      return '/api'
+    }
+  } catch {
+    return configured
+  }
+  return configured.replace(/\/+$/, '')
+}
+
 export const exampleMode = import.meta.env.VITE_USE_MOCKS !== 'false'
 
 export type ProfileInput = Pick<ApiUser, 'businessName' | 'contactName' | 'email' | 'region'>
