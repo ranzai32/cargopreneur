@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { exampleCategories, exampleProducts, exampleSuppliers, initialExampleOrders } from '../data/exampleCatalog'
-import type { AdminDispute, DisputeDecision, ApiNotification, ApiOrder, ApiProduct, ApiSupplier, ApiUser, FieldErrors, NotificationKind, ProductFilters, ProductPage } from '../types/catalog'
+import type { AdminDispute, OpenDisputeInput, ResolveDisputeInput, ApiNotification, ApiOrder, ApiProduct, ApiSupplier, ApiUser, FieldErrors, NotificationKind, ProductFilters, ProductPage } from '../types/catalog'
 import { ApiError, api, exampleMode } from './api'
 import { deliveryChoice } from './delivery'
 import type { ProfileInput } from './api'
@@ -62,9 +62,10 @@ type AppState = {
   createProduct: (input: ProductInput) => Promise<ApiProduct>
   loadAdminOrders: () => Promise<ApiOrder[]>
   cancelOrder: (id: string) => Promise<ApiOrder>
-  openDispute: (orderId: string, reason: string) => Promise<ApiOrder>
+  openDispute: (orderId: string, input: OpenDisputeInput) => Promise<ApiOrder>
+  withdrawDispute: (id: string) => Promise<ApiOrder>
   loadAdminDisputes: () => Promise<AdminDispute[]>
-  resolveDispute: (id: string, decision: DisputeDecision, outcome: string) => Promise<AdminDispute>
+  resolveDispute: (id: string, input: ResolveDisputeInput) => Promise<AdminDispute>
   shipParticipation: (id: string) => Promise<ApiOrder>
   deliverParticipation: (id: string) => Promise<ApiOrder>
   loadNotifications: () => Promise<ApiNotification[]>
@@ -406,16 +407,16 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setOrders((items) => items.map((item) => (item.id === id ? updated : item)))
       return updated
     },
-    async openDispute(orderId, reason) {
+    async openDispute(orderId, input) {
       if (!user) throw new ApiError(401, 'Authentication required')
-      const trimmed = reason.trim()
+      const trimmed = input.reason.trim()
       if (trimmed.length < 8) {
         throw new ApiError(422, 'Check the highlighted fields', { reason: 'Use at least 8 characters' })
       }
       if (trimmed.length > 500) {
         throw new ApiError(422, 'Check the highlighted fields', { reason: 'Use at most 500 characters' })
       }
-      if (!exampleMode) return api.openDispute(orderId, trimmed)
+      if (!exampleMode) return api.openDispute(orderId, { ...input, reason: trimmed })
       const current = orders.find((item) => item.id === orderId)
       if (!current) throw new ApiError(404, 'Order not found')
       if (current.status !== 'confirmed' && current.status !== 'paid' && current.status !== 'completed') {
@@ -434,10 +435,16 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             orderId,
             openedBy: user.id,
             businessName: user.businessName,
+            category: input.category,
             reason: trimmed,
+            photos: input.photos,
             status: 'open',
-            outcome: '',
+            supplierResponse: '',
+            supplierPhotos: [],
+            supplierRespondedAt: null,
             decision: '',
+            refundAmount: 0,
+            outcome: '',
             createdAt: new Date().toISOString(),
             resolvedAt: null,
           },
@@ -447,31 +454,41 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       addExampleNotice(user.id, 'dispute_opened', updated)
       return updated
     },
+    async withdrawDispute(id) {
+      if (!user) throw new ApiError(401, 'Authentication required')
+      if (!exampleMode) return api.withdrawDispute(id)
+      const current = orders.find((item) => (item.disputes ?? []).some((dispute) => dispute.id === id))
+      if (!current) throw new ApiError(404, 'Dispute not found')
+      const updated: ApiOrder = {
+        ...current,
+        disputes: (current.disputes ?? []).map((dispute) => (
+          dispute.id === id ? { ...dispute, status: 'withdrawn' as const, resolvedAt: new Date().toISOString() } : dispute
+        )),
+      }
+      setOrders((items) => items.map((item) => (item.id === current.id ? updated : item)))
+      return updated
+    },
     async loadAdminDisputes() {
       if (user?.role !== 'admin') throw new ApiError(403, 'You do not have access to this')
       if (!exampleMode) return api.adminDisputes()
-      return orders.flatMap((order) => (order.disputes ?? []).map((dispute) => ({
-        ...dispute,
-        productName: order.product.name,
-        orderStatus: order.status,
-      })))
+      return orders.flatMap((order) => (order.disputes ?? []).map((dispute) => exampleDetail(order, dispute)))
     },
-    async resolveDispute(id, decision, outcome) {
+    async resolveDispute(id, input) {
       if (user?.role !== 'admin') throw new ApiError(403, 'You do not have access to this')
-      const trimmed = outcome.trim()
-      if (!exampleMode) return api.resolveDispute(id, decision, trimmed)
+      const trimmed = input.outcome.trim()
+      const decision = input.decision
+      if (!exampleMode) return api.resolveDispute(id, { ...input, outcome: trimmed })
       const current = orders.find((item) => (item.disputes ?? []).some((dispute) => dispute.id === id))
       if (!current) throw new ApiError(404, 'Dispute not found')
       const existing = (current.disputes ?? []).find((dispute) => dispute.id === id)
       if (!existing || existing.status !== 'open') throw new ApiError(400, 'This dispute is already resolved')
       const resolved: AdminDispute = {
-        ...existing,
+        ...exampleDetail(current, existing),
         status: 'resolved',
         decision,
+        refundAmount: decision === 'buyer' ? input.refundAmount ?? 0 : 0,
         outcome: trimmed,
         resolvedAt: new Date().toISOString(),
-        productName: current.product.name,
-        orderStatus: current.status,
       }
       const updated: ApiOrder = {
         ...current,
@@ -592,5 +609,26 @@ function readJson<T>(key: string): T | null {
     return JSON.parse(raw) as T
   } catch {
     return null
+  }
+}
+
+/** Demo-mode stand-in for the dispute details the API returns. */
+function exampleDetail(order: ApiOrder, dispute: ApiOrder['disputes'][number]): AdminDispute {
+  return {
+    ...dispute,
+    productName: order.product.name,
+    productUnit: order.product.unit,
+    orderStatus: order.status,
+    supplierId: order.product.supplier.id,
+    supplierName: order.product.supplier.name,
+    quantity: order.yourQuantity ?? 0,
+    paymentStatus: order.yourPaymentStatus ?? '',
+    deliveryStatus: order.yourDeliveryStatus ?? '',
+    receiptStatus: order.yourReceiptStatus ?? '',
+    deliveryMethod: order.yourDeliveryMethod ?? '',
+    shippingFee: order.yourShippingFee ?? 0,
+    paidAmount: 0,
+    refundedAmount: 0,
+    refundable: 0,
   }
 }

@@ -7,6 +7,18 @@ export type ApiSupplier = {
   productCount?: number
   rating?: number
   reviewCount?: number
+  disputesResolved?: number
+  disputesLost?: number
+  contactEmail?: string
+  contactPhone?: string
+}
+
+export type SupplierLogin = {
+  supplierId: string
+  userId: string
+  email: string
+  contactName: string
+  businessName: string
 }
 
 export type ApiPriceTier = {
@@ -59,6 +71,18 @@ export type ApiParticipation = {
   paymentStatus: 'unpaid' | 'paid'
   deliveryStatus: DeliveryStatus
   receiptStatus: ReceiptStatus
+  refundedAmount?: number
+  autoReceived?: boolean
+  buyerName?: string
+  buyerContact?: string
+  buyerEmail?: string
+}
+
+export type CoBuyer = {
+  businessName: string
+  contactName: string
+  email: string
+  quantity: number
 }
 
 export type ApiReview = {
@@ -71,23 +95,60 @@ export type ApiReview = {
 
 export type DisputeDecision = 'buyer' | 'supplier'
 
+export type DisputeCategory = 'damaged' | 'short' | 'wrong_item' | 'not_delivered' | 'other'
+export type DisputeStatus = 'open' | 'resolved' | 'withdrawn'
+
 export type ApiDispute = {
   id: string
   orderId: string
   openedBy: string
   businessName: string
+  category: DisputeCategory
   reason: string
-  status: 'open' | 'resolved'
-  outcome: string
+  photos: string[]
+  status: DisputeStatus
+  supplierResponse: string
+  supplierPhotos: string[]
+  supplierRespondedAt: string | null
   decision: DisputeDecision | ''
+  refundAmount: number
+  outcome: string
   createdAt: string
   resolvedAt: string | null
+  messages?: DisputeMessage[]
 }
 
-export type AdminDispute = ApiDispute & {
-  productName: string
-  orderStatus: ApiOrder['status']
+export type DisputeMessage = {
+  id: string
+  authorRole: 'buyer' | 'supplier' | 'admin'
+  authorName: string
+  body: string
+  photos: string[]
+  createdAt: string
 }
+
+/** A dispute with what an admin or supplier needs to judge it. */
+export type DisputeDetail = ApiDispute & {
+  productName: string
+  productUnit: string
+  orderStatus: ApiOrder['status']
+  supplierId: string
+  supplierName: string
+  quantity: number
+  paymentStatus: 'unpaid' | 'paid' | ''
+  deliveryStatus: DeliveryStatus | ''
+  receiptStatus: ReceiptStatus | ''
+  deliveryMethod: string
+  shippingFee: number
+  paidAmount: number
+  refundedAmount: number
+  refundable: number
+}
+
+export type AdminDispute = DisputeDetail
+
+export type OpenDisputeInput = { category: DisputeCategory; reason: string; photos: string[] }
+export type ResolveDisputeInput = { decision: DisputeDecision; outcome: string; refundAmount?: number | null }
 
 export type ApiOrder = {
   id: string
@@ -103,8 +164,12 @@ export type ApiOrder = {
   yourDeliveryMethod: DeliveryMethod | null
   yourShippingFee: number | null
   yourReceiptStatus: ReceiptStatus | null
+  yourRefundedAmount?: number | null
+  yourAutoReceived?: boolean | null
   allPaid: boolean
   participants: ApiParticipation[]
+  /** Other businesses in the order; only sent to participants. */
+  coBuyers?: CoBuyer[]
   disputes: ApiDispute[]
   product: ApiProduct
 }
@@ -118,6 +183,16 @@ export type NotificationKind =
   | 'shipment_delivered'
   | 'dispute_opened'
   | 'dispute_resolved'
+  | 'dispute_responded'
+  | 'dispute_withdrawn'
+  | 'receipt_auto_confirmed'
+  | 'dispute_message'
+  | 'supplier_order_created'
+  | 'supplier_order_joined'
+  | 'supplier_order_confirmed'
+  | 'supplier_payment_received'
+  | 'supplier_order_ready'
+  | 'supplier_order_cancelled'
 
 export type ApiNotification = {
   id: string

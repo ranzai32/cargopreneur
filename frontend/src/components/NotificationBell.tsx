@@ -126,7 +126,7 @@ export function NotificationBell() {
           <ul className="max-h-96 overflow-y-auto">
             {items.map((item) => (
               <li key={item.id} className="border-b border-ink-100 last:border-b-0">
-                <Link to={`/orders/${item.orderId}`} className="block px-4 py-3 hover:bg-ink-50">
+                <Link to={notificationLink(item, user?.role)} className="block px-4 py-3 hover:bg-ink-50">
                   <span className="block text-sm text-ink-900">{formatNotification(item.kind, item.productName)}</span>
                   <span className="mt-0.5 block text-xs text-ink-500">{formatDateTime(item.createdAt)}</span>
                 </Link>
@@ -156,4 +156,14 @@ export function NotificationBell() {
       </div>
     </div>
   )
+}
+
+/** Dispute news goes to the dispute desk for suppliers and admins, otherwise the order. */
+function notificationLink(item: { kind: string; orderId: string }, role: string | undefined) {
+  if (item.kind.startsWith('supplier_') && role === 'supplier') return '/supplier/orders'
+  if (item.kind.startsWith('dispute_')) {
+    if (role === 'admin') return '/admin/disputes'
+    if (role === 'supplier') return '/supplier/disputes'
+  }
+  return `/orders/${item.orderId}`
 }

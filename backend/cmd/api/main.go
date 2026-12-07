@@ -51,6 +51,8 @@ func main() {
 		os.Exit(1)
 	}
 
+	go confirmOverdueReceipts(ctx, db)
+
 	router := httpapi.NewRouter(httpapi.RouterConfig{
 		Users:         db,
 		Pinger:        db,
@@ -66,6 +68,9 @@ func main() {
 		UploadDir:     cfg.UploadDir,
 		Supplier:      db,
 		Addresses:     db,
+		Disputes:      db,
+		Logins:        db,
+		Profiles:      db,
 	})
 
 	server := &http.Server{
@@ -108,4 +113,25 @@ func waitForDB(ctx context.Context, db *store.Store) error {
 		}
 	}
 	return err
+}
+
+// confirmOverdueReceipts confirms receipt for buyers who neither confirmed nor
+// disputed a delivery within domain.AutoReceiptAfter, so orders don't stay
+// open forever. It runs at startup and then every hour.
+func confirmOverdueReceipts(ctx context.Context, db *store.Store) {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		confirmed, err := db.AutoConfirmReceipts(ctx, time.Now().UTC())
+		if err != nil && ctx.Err() == nil {
+			slog.Error("auto confirm receipts", "error", err)
+		} else if confirmed > 0 {
+			slog.Info("auto confirmed receipts", "count", confirmed)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }

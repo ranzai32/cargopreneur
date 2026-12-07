@@ -111,7 +111,15 @@ func (s *Store) ListSuppliers(ctx context.Context, includeUnverified bool) ([]do
 	rows, err := s.pool.Query(ctx, `
 		SELECT s.id, s.name, s.description, s.region, s.is_verified, COUNT(p.id),
 		       COALESCE((SELECT AVG(rating)::float8 FROM reviews rv WHERE rv.supplier_id = s.id), 0),
-		       COALESCE((SELECT COUNT(*)::int FROM reviews rv WHERE rv.supplier_id = s.id), 0)
+		       COALESCE((SELECT COUNT(*)::int FROM reviews rv WHERE rv.supplier_id = s.id), 0),
+		       (SELECT COUNT(*)::int FROM disputes d JOIN orders o ON o.id = d.order_id JOIN products dp ON dp.id = o.product_id
+		        WHERE dp.supplier_id = s.id AND d.status = 'resolved'),
+		       (SELECT COUNT(*)::int FROM disputes d JOIN orders o ON o.id = d.order_id JOIN products dp ON dp.id = o.product_id
+		        WHERE dp.supplier_id = s.id AND d.status = 'resolved' AND d.decision = 'buyer'),
+		       COALESCE(NULLIF(s.contact_email, ''),
+		                (SELECT u.email FROM users u WHERE u.supplier_id = s.id AND u.role = 'supplier' ORDER BY u.created_at, u.id LIMIT 1),
+		                ''),
+		       s.contact_phone
 		FROM suppliers s
 		LEFT JOIN products p ON p.supplier_id = s.id
 		WHERE ($1 OR s.is_verified)
@@ -135,6 +143,10 @@ func (s *Store) ListSuppliers(ctx context.Context, includeUnverified bool) ([]do
 			&supplier.ProductCount,
 			&supplier.Rating,
 			&supplier.ReviewCount,
+			&supplier.DisputesResolved,
+			&supplier.DisputesLost,
+			&supplier.ContactEmail,
+			&supplier.ContactPhone,
 		); err != nil {
 			return nil, fmt.Errorf("scan supplier: %w", err)
 		}
@@ -152,7 +164,15 @@ func (s *Store) FindSupplier(ctx context.Context, id uuid.UUID, includeUnverifie
 		SELECT s.id, s.name, s.description, s.region, s.is_verified,
 		       (SELECT COUNT(*) FROM products p WHERE p.supplier_id = s.id),
 		       COALESCE((SELECT AVG(rating)::float8 FROM reviews rv WHERE rv.supplier_id = s.id), 0),
-		       COALESCE((SELECT COUNT(*)::int FROM reviews rv WHERE rv.supplier_id = s.id), 0)
+		       COALESCE((SELECT COUNT(*)::int FROM reviews rv WHERE rv.supplier_id = s.id), 0),
+		       (SELECT COUNT(*)::int FROM disputes d JOIN orders o ON o.id = d.order_id JOIN products dp ON dp.id = o.product_id
+		        WHERE dp.supplier_id = s.id AND d.status = 'resolved'),
+		       (SELECT COUNT(*)::int FROM disputes d JOIN orders o ON o.id = d.order_id JOIN products dp ON dp.id = o.product_id
+		        WHERE dp.supplier_id = s.id AND d.status = 'resolved' AND d.decision = 'buyer'),
+		       COALESCE(NULLIF(s.contact_email, ''),
+		                (SELECT u.email FROM users u WHERE u.supplier_id = s.id AND u.role = 'supplier' ORDER BY u.created_at, u.id LIMIT 1),
+		                ''),
+		       s.contact_phone
 		FROM suppliers s
 		WHERE s.id = $1 AND ($2 OR s.is_verified)
 	`, id, includeUnverified).Scan(
@@ -164,6 +184,10 @@ func (s *Store) FindSupplier(ctx context.Context, id uuid.UUID, includeUnverifie
 		&supplier.ProductCount,
 		&supplier.Rating,
 		&supplier.ReviewCount,
+		&supplier.DisputesResolved,
+		&supplier.DisputesLost,
+		&supplier.ContactEmail,
+		&supplier.ContactPhone,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Supplier{}, domain.ErrNotFound

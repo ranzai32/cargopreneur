@@ -1,6 +1,23 @@
-import type { AdminDispute, DisputeDecision, ApiNotification, ApiOrder, ApiProduct, ApiReview, ApiSupplier, ApiUser, FieldErrors, ProductFilters, ProductPage } from '../types/catalog'
+import type { SupplierLogin, AdminDispute, DisputeDetail, OpenDisputeInput, ResolveDisputeInput, ApiNotification, ApiOrder, ApiProduct, ApiReview, ApiSupplier, ApiUser, FieldErrors, ProductFilters, ProductPage } from '../types/catalog'
 
-export const apiBase = import.meta.env.VITE_API_URL ?? 'http://localhost:8080'
+export const apiBase = resolveApiBase(import.meta.env.VITE_API_URL ?? 'http://localhost:8080')
+
+// nginx serves the API under /api on the site's own address (see nginx.conf).
+// A build configured with just the site's address, e.g. VITE_API_URL=http://203.0.113.5,
+// would send API calls to page routes and get HTML back, so add /api for it.
+function resolveApiBase(configured: string) {
+  if (typeof window === 'undefined') return configured
+  try {
+    const url = new URL(configured, window.location.origin)
+    if (url.origin === window.location.origin && (url.pathname === '' || url.pathname === '/')) {
+      return '/api'
+    }
+  } catch {
+    return configured
+  }
+  return configured.replace(/\/+$/, '')
+}
+
 export const exampleMode = import.meta.env.VITE_USE_MOCKS !== 'false'
 
 export type ProfileInput = Pick<ApiUser, 'businessName' | 'contactName' | 'email' | 'region'>
@@ -74,6 +91,11 @@ export const api = {
   adminSuppliers: () => request<ApiSupplier[]>('/admin/suppliers'),
   createSupplier: (body: { name: string; description: string; region: string }) =>
     request<ApiSupplier>('/admin/suppliers', { method: 'POST', body }),
+  supplierLogins: () => request<SupplierLogin[]>('/admin/supplier-logins'),
+  assignSupplierLogin: (supplierId: string, email: string) =>
+    request<SupplierLogin>(`/admin/suppliers/${supplierId}/logins`, { method: 'POST', body: { email } }),
+  removeSupplierLogin: (supplierId: string, userId: string) =>
+    request<void>(`/admin/suppliers/${supplierId}/logins/${userId}`, { method: 'DELETE' }),
   verifySupplier: (id: string) => request<ApiSupplier>(`/admin/suppliers/${id}/verify`, { method: 'POST' }),
   createProduct: (body: {
     supplierId: string
@@ -88,11 +110,24 @@ export const api = {
   }) => request<ApiProduct>('/admin/products', { method: 'POST', body }),
   adminOrders: () => request<ApiOrder[]>('/admin/orders'),
   cancelOrder: (id: string) => request<ApiOrder>(`/admin/orders/${id}/cancel`, { method: 'POST' }),
-  openDispute: (id: string, reason: string) =>
-    request<ApiOrder>(`/orders/${id}/disputes`, { method: 'POST', body: { reason } }),
+  openDispute: (id: string, body: OpenDisputeInput) =>
+    request<ApiOrder>(`/orders/${id}/disputes`, { method: 'POST', body }),
+  withdrawDispute: (id: string) => request<ApiOrder>(`/disputes/${id}/withdraw`, { method: 'POST' }),
+  supplierDisputes: () => request<DisputeDetail[]>('/supplier/disputes'),
+  respondToDispute: (id: string, body: { response: string; photos: string[] }) =>
+    request<DisputeDetail>(`/supplier/disputes/${id}/respond`, { method: 'POST', body }),
   adminDisputes: () => request<AdminDispute[]>('/admin/disputes'),
-  resolveDispute: (id: string, decision: DisputeDecision, outcome: string) =>
-    request<AdminDispute>(`/admin/disputes/${id}/resolve`, { method: 'POST', body: { decision, outcome } }),
+  resolveDispute: (id: string, body: ResolveDisputeInput) =>
+    request<AdminDispute>(`/admin/disputes/${id}/resolve`, { method: 'POST', body }),
+  changeQuantity: (id: string, quantity: number) =>
+    request<ApiOrder>(`/orders/${id}/participation`, { method: 'PUT', body: { quantity } }),
+  postDisputeMessage: (id: string, body: { message: string; photos: string[] }) =>
+    request<DisputeDetail>(`/disputes/${id}/messages`, { method: 'POST', body }),
+  supplierProfile: () => request<ApiSupplier>('/supplier/profile'),
+  updateSupplierProfile: (body: { description: string; contactEmail: string; contactPhone: string }) =>
+    request<ApiSupplier>('/supplier/profile', { method: 'PUT', body }),
+  /** Photo upload for any signed-in user, e.g. dispute evidence. */
+  uploadEvidence: (file: File) => uploadFile('/me/uploads', file),
   shipParticipation: (id: string) => request<ApiOrder>(`/admin/participations/${id}/ship`, { method: 'POST' }),
   deliverParticipation: (id: string) => request<ApiOrder>(`/admin/participations/${id}/deliver`, { method: 'POST' }),
   notifications: () => request<ApiNotification[]>('/notifications'),

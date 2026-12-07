@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, KeyboardEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from './Button'
 import { isApiError } from '../lib/app-state'
@@ -24,9 +24,9 @@ export function Stars({ value }: { value: number }) {
   )
 }
 
-function StarGlyph() {
+function StarGlyph({ className = 'h-4 w-4' }: { className?: string }) {
   return (
-    <svg viewBox="0 0 20 20" className="h-4 w-4" aria-hidden="true">
+    <svg viewBox="0 0 20 20" className={className} aria-hidden="true">
       <path fill="currentColor" d="M10 1.6 12.5 7l5.9.5-4.5 3.8 1.4 5.8L10 14.6 4.7 17.1l1.4-5.8L1.6 7.5 7.5 7z" />
     </svg>
   )
@@ -61,18 +61,23 @@ export function ReviewList({ reviews }: { reviews: ApiReview[] }) {
 }
 
 export function ReviewForm({ onSubmit }: { onSubmit: (rating: number, body: string) => Promise<void> }) {
-  const [rating, setRating] = useState('5')
+  const [rating, setRating] = useState(0)
   const [body, setBody] = useState('')
   const [message, setMessage] = useState('')
   const [pending, setPending] = useState(false)
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    if (rating < 1) {
+      setMessage('Choose a rating from 1 to 5 stars')
+      return
+    }
     setPending(true)
     setMessage('')
     try {
-      await onSubmit(Number(rating), body)
+      await onSubmit(rating, body)
       setBody('')
+      setRating(0)
       setMessage('Review saved.')
     } catch (error) {
       const fields = isApiError(error) ? error.fieldErrors : undefined
@@ -85,19 +90,68 @@ export function ReviewForm({ onSubmit }: { onSubmit: (rating: number, body: stri
   return (
     <form className="mt-4 grid gap-3" onSubmit={handleSubmit}>
       {message && <p className="text-sm text-ink-800">{message}</p>}
-      <label className="block text-sm font-semibold text-ink-900">
-        Rating
-        <select value={rating} onChange={(event) => setRating(event.target.value)} className="mt-1.5 h-11 w-full rounded-md border border-ink-300 bg-white px-3">
-          {[5, 4, 3, 2, 1].map((value) => (
-            <option key={value} value={value}>{value}</option>
-          ))}
-        </select>
-      </label>
+      <StarPicker value={rating} onChange={(value) => { setRating(value); setMessage('') }} />
       <label className="block text-sm font-semibold text-ink-900">
         Review
         <textarea value={body} rows={3} onChange={(event) => setBody(event.target.value)} className="mt-1.5 w-full rounded-md border border-ink-300 bg-white px-3 py-2" />
       </label>
       <Button type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save review'}</Button>
     </form>
+  )
+}
+
+const ratingWords = ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent']
+
+/** Five clickable stars. Hover previews, click chooses, arrow keys move. */
+export function StarPicker({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+  const [hover, setHover] = useState(0)
+  const shown = hover || value
+
+  function handleKey(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      onChange(Math.min(5, (value || 0) + 1))
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
+      event.preventDefault()
+      onChange(Math.max(1, (value || 1) - 1))
+    }
+  }
+
+  return (
+    <div>
+      <p id="rating-label" className="text-sm font-semibold text-ink-900">Rating</p>
+      <div className="mt-1.5 flex items-center gap-3">
+        <div
+          role="radiogroup"
+          aria-labelledby="rating-label"
+          className="flex items-center gap-1"
+          onMouseLeave={() => setHover(0)}
+          onKeyDown={handleKey}
+        >
+          {[1, 2, 3, 4, 5].map((star) => {
+            const lit = star <= shown
+            return (
+              <button
+                key={star}
+                type="button"
+                role="radio"
+                aria-checked={value === star}
+                aria-label={`${star} star${star === 1 ? '' : 's'}, ${ratingWords[star]}`}
+                tabIndex={value === star || (value === 0 && star === 1) ? 0 : -1}
+                onClick={() => onChange(star)}
+                onMouseEnter={() => setHover(star)}
+                onFocus={() => setHover(0)}
+                className={`rounded-md p-0.5 transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-700 ${lit ? 'text-amber-500' : 'text-ink-300'}`}
+              >
+                <StarGlyph className="h-9 w-9" />
+              </button>
+            )
+          })}
+        </div>
+        <span className="min-w-20 text-sm font-semibold text-ink-700" aria-live="polite">
+          {shown ? ratingWords[shown] : 'Tap a star'}
+        </span>
+      </div>
+    </div>
   )
 }

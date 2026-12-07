@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -45,7 +46,19 @@ var (
 	ErrDisputeOpen          = errors.New("dispute already open")
 	ErrDisputeClosed        = errors.New("dispute already resolved")
 	ErrProductInUse         = errors.New("product in use")
+	// ErrQuantityLocked: someone already paid, so amounts can't change.
+	ErrQuantityLocked = errors.New("quantity locked after payment")
 )
+
+// BelowMinimumError: in a confirmed order, the change would drop the pool
+// under the supplier minimum. Least is the smallest quantity allowed.
+type BelowMinimumError struct {
+	Least int
+}
+
+func (e BelowMinimumError) Error() string {
+	return fmt.Sprintf("quantity would drop the order below its minimum; least allowed is %d", e.Least)
+}
 
 type Order struct {
 	ID                 uuid.UUID
@@ -62,6 +75,8 @@ type Order struct {
 	YourDeliveryMethod *string
 	YourShippingFee    *float64
 	YourReceiptStatus  *string
+	YourRefundedAmount *float64
+	YourAutoReceived   *bool
 	AllPaid            bool
 	Participants       []Participation
 	Disputes           []Dispute
@@ -69,7 +84,9 @@ type Order struct {
 }
 
 type Participation struct {
-	ID              uuid.UUID
+	ID uuid.UUID
+	// UserID is internal: it is never sent to clients.
+	UserID          uuid.UUID
 	Quantity        int
 	ShippingAddress string
 	DeliveryMethod  string
@@ -77,6 +94,11 @@ type Participation struct {
 	PaymentStatus   string
 	DeliveryStatus  string
 	ReceiptStatus   string
+	RefundedAmount  float64
+	AutoReceived    bool
+	BuyerName       string
+	BuyerContact    string
+	BuyerEmail      string
 }
 
 type ParticipationJSON struct {
@@ -88,6 +110,11 @@ type ParticipationJSON struct {
 	PaymentStatus   string    `json:"paymentStatus"`
 	DeliveryStatus  string    `json:"deliveryStatus"`
 	ReceiptStatus   string    `json:"receiptStatus"`
+	RefundedAmount  float64   `json:"refundedAmount"`
+	AutoReceived    bool      `json:"autoReceived"`
+	BuyerName       string    `json:"buyerName"`
+	BuyerContact    string    `json:"buyerContact"`
+	BuyerEmail      string    `json:"buyerEmail"`
 }
 
 type OrderJSON struct {
@@ -104,8 +131,11 @@ type OrderJSON struct {
 	YourDeliveryMethod *string             `json:"yourDeliveryMethod"`
 	YourShippingFee    *float64            `json:"yourShippingFee"`
 	YourReceiptStatus  *string             `json:"yourReceiptStatus"`
+	YourRefundedAmount *float64            `json:"yourRefundedAmount"`
+	YourAutoReceived   *bool               `json:"yourAutoReceived"`
 	AllPaid            bool                `json:"allPaid"`
 	Participants       []ParticipationJSON `json:"participants"`
+	CoBuyers           []CoBuyerJSON       `json:"coBuyers"`
 	Disputes           []DisputeJSON       `json:"disputes"`
 	Product            ProductJSON         `json:"product"`
 }
@@ -160,8 +190,11 @@ func (o Order) JSON() OrderJSON {
 		YourDeliveryMethod: o.YourDeliveryMethod,
 		YourShippingFee:    o.YourShippingFee,
 		YourReceiptStatus:  o.YourReceiptStatus,
+		YourRefundedAmount: o.YourRefundedAmount,
+		YourAutoReceived:   o.YourAutoReceived,
 		AllPaid:            o.AllPaid,
 		Participants:       participants,
+		CoBuyers:           []CoBuyerJSON{},
 		Disputes:           disputes,
 		Product:            o.Product.JSON(),
 	}
@@ -177,7 +210,45 @@ func (p Participation) JSON() ParticipationJSON {
 		PaymentStatus:   p.PaymentStatus,
 		DeliveryStatus:  p.DeliveryStatus,
 		ReceiptStatus:   p.ReceiptStatus,
+		RefundedAmount:  p.RefundedAmount,
+		AutoReceived:    p.AutoReceived,
+		BuyerName:       p.BuyerName,
+		BuyerContact:    p.BuyerContact,
+		BuyerEmail:      p.BuyerEmail,
 	}
+}
+
+// PublicJSON is the order as buyers and visitors see it: without the other
+// participants, whose addresses and contact details are private. Suppliers
+// and admins get the full JSON from their own endpoints.
+func (o Order) PublicJSON(viewerID *uuid.UUID) OrderJSON {
+	encoded := o.JSON()
+	encoded.Participants = []ParticipationJSON{}
+	if viewerID == nil || o.YourQuantity == nil {
+		return encoded
+	}
+	// Businesses in the same order can reach each other: name, contact and
+	// email, never the delivery address.
+	for _, part := range o.Participants {
+		if part.UserID == *viewerID {
+			continue
+		}
+		encoded.CoBuyers = append(encoded.CoBuyers, CoBuyerJSON{
+			BusinessName: part.BuyerName,
+			ContactName:  part.BuyerContact,
+			Email:        part.BuyerEmail,
+			Quantity:     part.Quantity,
+		})
+	}
+	return encoded
+}
+
+// CoBuyerJSON is another business in the same order, as a participant sees it.
+type CoBuyerJSON struct {
+	BusinessName string `json:"businessName"`
+	ContactName  string `json:"contactName"`
+	Email        string `json:"email"`
+	Quantity     int    `json:"quantity"`
 }
 
 func ReceiptAllowed(orderStatus, paymentStatus, deliveryStatus, receiptStatus string) bool {

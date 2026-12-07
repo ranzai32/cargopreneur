@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
 import { isApiError, useAppState } from '../../lib/app-state'
-import { formatDeliveryStatus, formatNumber, formatReceiptStatus } from '../../lib/format'
+import { formatNumber } from '../../lib/format'
 import type { ApiOrder } from '../../types/catalog'
 import { StatusBadge } from '../OrdersPage'
 import { AdminFrame } from './AdminFrame'
+import { ParticipantCard } from '../../components/ParticipantCard'
 
 export function AdminOrdersPage() {
   return (
@@ -103,18 +104,11 @@ function OrderManager() {
                 </div>
                 {(order.status === 'paid' || order.status === 'completed') && (
                   <ul className="mt-4 grid gap-3">
-                    {(order.participants ?? []).map((participant) => {
-                      return (
-                        <li key={participant.id} className="rounded-md border border-ink-200 p-3">
-                          <p className="text-sm text-ink-800">
-                            {formatNumber(participant.quantity)} {order.product.unit}
-                            {participant.shippingAddress ? ` · ${participant.shippingAddress}` : ''}
-                            {` · ${participant.paymentStatus === 'paid' ? 'Paid' : 'Unpaid'}`}
-                            {` · Supplier: ${formatDeliveryStatus(participant.deliveryStatus)} · Buyer: ${formatReceiptStatus(participant.receiptStatus)}`}
-                          </p>
-                        </li>
-                      )
-                    })}
+                    {(order.participants ?? []).map((participant, index) => (
+                      <li key={participant.id}>
+                        <ParticipantCard participant={participant} unit={order.product.unit} index={index} />
+                      </li>
+                    ))}
                   </ul>
                 )}
               </Card>

@@ -5,6 +5,7 @@ import { Card } from '../components/Card'
 import { Container } from '../components/Container'
 import { PageLayout } from '../components/PageLayout'
 import { RatingLink, ReviewForm, ReviewList } from '../components/Reviews'
+import { ContactLines } from '../components/SupplierContact'
 import { api } from '../lib/api'
 import { isApiError, useAppState } from '../lib/app-state'
 import { mediaUrl } from '../lib/media'
@@ -62,7 +63,18 @@ export function SupplierPage() {
               <p className="mt-2">
                 <RatingLink to={`/suppliers/${supplier.id}/reviews`} rating={supplier.rating} count={supplier.reviewCount} />
               </p>
+              <p className="mt-1 text-sm text-ink-700">
+                {supplier.disputesResolved
+                  ? `Disputes: ${supplier.disputesLost ?? 0} of ${supplier.disputesResolved} decided in the buyer's favour`
+                  : 'No decided disputes'}
+              </p>
               {supplier.description && <p className="mt-4 max-w-2xl text-ink-800">{supplier.description}</p>}
+              {(supplier.contactEmail || supplier.contactPhone) && (
+                <div className="mt-4 max-w-xl">
+                  <h2 className="text-sm font-semibold text-ink-900">Contact</h2>
+                  <ContactLines email={supplier.contactEmail} phone={supplier.contactPhone} />
+                </div>
+              )}
               <h2 className="mt-8 font-serif text-2xl text-ink-950">Catalog</h2>
               <ul className="mt-4 grid gap-4 sm:grid-cols-2">
                 {products.map((product) => (

@@ -40,6 +40,34 @@ export function formatDisputeDecision(decision: 'buyer' | 'supplier' | '' | null
   return 'Resolved'
 }
 
+export const disputeCategories = [
+  { value: 'damaged', label: 'Goods arrived damaged' },
+  { value: 'short', label: 'Fewer units than paid for' },
+  { value: 'wrong_item', label: 'Wrong product' },
+  { value: 'not_delivered', label: 'Never arrived' },
+  { value: 'other', label: 'Something else' },
+] as const
+
+export function formatDisputeCategory(category: string | null | undefined): string {
+  return disputeCategories.find((item) => item.value === category)?.label ?? 'Something else'
+}
+
+/** One short status line for a dispute, as buyers, suppliers and admins see it. */
+export function formatDisputeStatus(dispute: {
+  status: string
+  decision: string
+  supplierResponse?: string
+  messages?: Array<{ authorRole: string }>
+}): string {
+  if (dispute.status === 'withdrawn') return 'Withdrawn by the buyer'
+  if (dispute.status === 'resolved') return formatDisputeDecision(dispute.decision as 'buyer' | 'supplier' | '')
+  const last = dispute.messages?.[dispute.messages.length - 1]?.authorRole
+  if (last === 'buyer') return 'Open · buyer replied'
+  if (last === 'supplier') return 'Open · supplier replied'
+  if (last === 'admin') return 'Open · admin asked a question'
+  return dispute.supplierResponse ? 'Open · supplier responded' : 'Open · waiting for the supplier'
+}
+
 export function formatDeliveryStatus(status: 'pending' | 'shipped' | 'delivered' | null | undefined): string {
   if (status === 'shipped') return 'Shipped'
   if (status === 'delivered') return 'Delivered'
@@ -74,7 +102,27 @@ export function formatNotification(kind: NotificationKind, productName: string):
     case 'dispute_opened':
       return `A dispute was opened on the ${productName} order.`
     case 'dispute_resolved':
-      return `Your dispute on the ${productName} order was resolved.`
+      return `A dispute on the ${productName} order was decided.`
+    case 'dispute_responded':
+      return `The supplier responded to the dispute on the ${productName} order.`
+    case 'dispute_withdrawn':
+      return `The buyer withdrew a dispute on the ${productName} order.`
+    case 'dispute_message':
+      return `New message in the dispute on the ${productName} order.`
+    case 'supplier_order_created':
+      return `New order for ${productName}. Businesses can join until the deadline.`
+    case 'supplier_order_joined':
+      return `Another business joined the ${productName} order.`
+    case 'supplier_order_confirmed':
+      return `The ${productName} order reached its minimum. Buyers can pay now.`
+    case 'supplier_payment_received':
+      return `A buyer paid for the ${productName} order.`
+    case 'supplier_order_ready':
+      return `Everyone paid for the ${productName} order. It's ready to ship.`
+    case 'supplier_order_cancelled':
+      return `The ${productName} order was cancelled.`
+    case 'receipt_auto_confirmed':
+      return `Receipt of your ${productName} order was confirmed automatically, 7 days after delivery.`
   }
 }
 

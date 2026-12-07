@@ -451,7 +451,7 @@ func signedIn(t *testing.T, users *fakeUsers, tokens *auth.Tokens, role, email s
 
 func assertOrderShape(t *testing.T, order map[string]any) {
 	t.Helper()
-	want := []string{"allPaid", "collectedQty", "createdAt", "deadline", "disputes", "id", "moq", "participantCount", "participants", "product", "status", "yourDeliveryMethod", "yourDeliveryStatus", "yourPaymentStatus", "yourQuantity", "yourReceiptStatus", "yourShippingFee"}
+	want := []string{"allPaid", "coBuyers", "collectedQty", "createdAt", "deadline", "disputes", "id", "moq", "participantCount", "participants", "product", "status", "yourAutoReceived", "yourDeliveryMethod", "yourDeliveryStatus", "yourPaymentStatus", "yourQuantity", "yourReceiptStatus", "yourRefundedAmount", "yourShippingFee"}
 	if !sameStrings(mapKeys(order), want) {
 		t.Fatalf("order keys = %#v", mapKeys(order))
 	}
@@ -477,12 +477,16 @@ func assertOrderShape(t *testing.T, order map[string]any) {
 	if _, ok := tiers[0].(map[string]any)["unitPrice"].(float64); !ok {
 		t.Fatalf("unitPrice = %#v", tiers[0])
 	}
+	// Buyer-facing responses carry no participants; supplier and admin ones do.
 	parts, ok := order["participants"].([]any)
-	if !ok || len(parts) == 0 {
+	if !ok {
 		t.Fatalf("participants = %#v", order["participants"])
 	}
+	if len(parts) == 0 {
+		return
+	}
 	part, ok := parts[0].(map[string]any)
-	if !ok || !sameStrings(mapKeys(part), []string{"deliveryMethod", "deliveryStatus", "id", "paymentStatus", "quantity", "receiptStatus", "shippingAddress", "shippingFee"}) {
+	if !ok || !sameStrings(mapKeys(part), []string{"autoReceived", "buyerContact", "buyerEmail", "buyerName", "deliveryMethod", "deliveryStatus", "id", "paymentStatus", "quantity", "receiptStatus", "refundedAmount", "shippingAddress", "shippingFee"}) {
 		t.Fatalf("participation = %#v", parts[0])
 	}
 }
@@ -722,6 +726,44 @@ func (m *memOrders) JoinOrder(ctx context.Context, orderID, userID uuid.UUID, qu
 	return m.view(order, &userID)
 }
 
+func (m *memOrders) ChangeQuantity(ctx context.Context, orderID, userID uuid.UUID, quantity int) (domain.Order, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	order := m.find(orderID)
+	if order == nil {
+		return domain.Order{}, domain.ErrNotFound
+	}
+	m.settle(ctx, order, time.Now().UTC())
+	if order.status != domain.OrderOpen && order.status != domain.OrderConfirmed {
+		return domain.Order{}, domain.ErrOrderClosed
+	}
+	index := -1
+	for i := range order.parts {
+		if order.parts[i].userID == userID {
+			index = i
+		}
+	}
+	if index < 0 {
+		return domain.Order{}, domain.ErrNotParticipant
+	}
+	others := collectedQuantity(order) - order.parts[index].quantity
+	if order.status == domain.OrderConfirmed {
+		for _, part := range order.parts {
+			if part.paymentStatus == domain.PaymentPaid {
+				return domain.Order{}, domain.ErrQuantityLocked
+			}
+		}
+		if others+quantity < order.moq {
+			return domain.Order{}, domain.BelowMinimumError{Least: max(1, order.moq-others)}
+		}
+	}
+	order.parts[index].quantity = quantity
+	if collectedQuantity(order) >= order.moq {
+		order.status = domain.OrderConfirmed
+	}
+	return m.view(order, &userID)
+}
+
 func (m *memOrders) PayOrder(ctx context.Context, orderID, userID uuid.UUID, shippingAddress, deliveryMethod string) (domain.Order, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -939,6 +981,9 @@ func (m *memOrders) view(order *storedOrder, viewerID *uuid.UUID) (domain.Order,
 		shipped := deliveryStatusOf(part)
 		participants = append(participants, domain.Participation{
 			ID:              part.id,
+			UserID:          part.userID,
+			BuyerName:       "Business " + part.userID.String()[:4],
+			BuyerEmail:      part.userID.String()[:8] + "@harbor.example",
 			Quantity:        part.quantity,
 			ShippingAddress: part.shippingAddress,
 			DeliveryMethod:  part.deliveryMethod,
@@ -987,132 +1032,6 @@ func (m *memOrders) view(order *storedOrder, viewerID *uuid.UUID) (domain.Order,
 		Disputes:           disputes,
 		Product:            product,
 	}, nil
-}
-
-func (m *memOrders) OpenDispute(ctx context.Context, orderID, userID uuid.UUID, reason string) (domain.Order, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	order := m.find(orderID)
-	if order == nil {
-		return domain.Order{}, domain.ErrNotFound
-	}
-	m.settle(ctx, order, time.Now().UTC())
-	if !domain.DisputeAllowed(order.status) {
-		return domain.Order{}, domain.ErrDisputeNotAllowed
-	}
-	member := false
-	for _, part := range order.parts {
-		if part.userID == userID {
-			member = true
-			break
-		}
-	}
-	if !member {
-		return domain.Order{}, domain.ErrNotParticipant
-	}
-	for _, dispute := range m.disputes {
-		if dispute.orderID == orderID && dispute.openedBy == userID && dispute.status == domain.DisputeOpen {
-			return domain.Order{}, domain.ErrDisputeOpen
-		}
-	}
-	m.disputes = append(m.disputes, storedDispute{
-		id:           uuid.New(),
-		orderID:      orderID,
-		openedBy:     userID,
-		businessName: "Business",
-		reason:       reason,
-		status:       domain.DisputeOpen,
-		createdAt:    time.Now().UTC(),
-	})
-	domain.AddNotice(ctx, domain.Notice{
-		Kind:    domain.NoticeDisputeOpened,
-		OrderID: orderID,
-		UserIDs: participantIDs(order),
-	})
-	return m.view(order, &userID)
-}
-
-func (m *memOrders) ResolveDispute(ctx context.Context, disputeID uuid.UUID, decision, outcome string) (domain.AdminDispute, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for i := range m.disputes {
-		if m.disputes[i].id != disputeID {
-			continue
-		}
-		if m.disputes[i].status != domain.DisputeOpen {
-			return domain.AdminDispute{}, domain.ErrDisputeClosed
-		}
-		now := time.Now().UTC()
-		m.disputes[i].status = domain.DisputeResolved
-		m.disputes[i].outcome = outcome
-		m.disputes[i].decision = decision
-		m.disputes[i].resolvedAt = &now
-		order := m.find(m.disputes[i].orderID)
-		productName := ""
-		orderStatus := ""
-		if order != nil {
-			orderStatus = order.status
-			if product, ok := m.productByID(order.productID); ok {
-				productName = product.Name
-			}
-		}
-		domain.AddNotice(ctx, domain.Notice{
-			Kind:    domain.NoticeDisputeResolved,
-			OrderID: m.disputes[i].orderID,
-			UserIDs: []uuid.UUID{m.disputes[i].openedBy},
-		})
-		return domain.AdminDispute{
-			Dispute: domain.Dispute{
-				ID:           m.disputes[i].id,
-				OrderID:      m.disputes[i].orderID,
-				OpenedBy:     m.disputes[i].openedBy,
-				BusinessName: m.disputes[i].businessName,
-				Reason:       m.disputes[i].reason,
-				Status:       m.disputes[i].status,
-				Outcome:      m.disputes[i].outcome,
-				Decision:     m.disputes[i].decision,
-				CreatedAt:    m.disputes[i].createdAt,
-				ResolvedAt:   m.disputes[i].resolvedAt,
-			},
-			ProductName: productName,
-			OrderStatus: orderStatus,
-		}, nil
-	}
-	return domain.AdminDispute{}, domain.ErrNotFound
-}
-
-func (m *memOrders) ListDisputes(context.Context) ([]domain.AdminDispute, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	items := make([]domain.AdminDispute, 0, len(m.disputes))
-	for _, dispute := range m.disputes {
-		order := m.find(dispute.orderID)
-		productName := ""
-		orderStatus := ""
-		if order != nil {
-			orderStatus = order.status
-			if product, ok := m.productByID(order.productID); ok {
-				productName = product.Name
-			}
-		}
-		items = append(items, domain.AdminDispute{
-			Dispute: domain.Dispute{
-				ID:           dispute.id,
-				OrderID:      dispute.orderID,
-				OpenedBy:     dispute.openedBy,
-				BusinessName: dispute.businessName,
-				Reason:       dispute.reason,
-				Status:       dispute.status,
-				Outcome:      dispute.outcome,
-				Decision:     dispute.decision,
-				CreatedAt:    dispute.createdAt,
-				ResolvedAt:   dispute.resolvedAt,
-			},
-			ProductName: productName,
-			OrderStatus: orderStatus,
-		})
-	}
-	return items, nil
 }
 
 func (m *memOrders) visibleProduct(id uuid.UUID, includeUnverified bool) (domain.Product, bool) {
@@ -1213,78 +1132,85 @@ func (c *captureNotifier) list() []domain.Notice {
 	return append([]domain.Notice(nil), c.items...)
 }
 
-func TestOpenAndResolveDispute(t *testing.T) {
-	orders := newMemOrders()
-	users := newFakeUsers()
-	router, tokens := adminRouter(nil, orders, users, nil)
-	payer, payerCookie := signedIn(t, users, tokens, domain.RoleBusiness, "payer-dispute@harbor.example")
-	_, outsiderCookie := signedIn(t, users, tokens, domain.RoleBusiness, "outsider-dispute@harbor.example")
-	_, adminCookie := signedIn(t, users, tokens, domain.RoleAdmin, "admin-dispute@harbor.example")
-	future := time.Date(2099, 4, 1, 23, 59, 59, 0, time.UTC)
-	confirmedID := uuid.MustParse("cccccccc-cccc-4ccc-8ccc-ccccccccccc1")
-	openID := uuid.MustParse("cccccccc-cccc-4ccc-8ccc-ccccccccccc2")
-	orders.seed(storedOrder{
-		id: confirmedID, productID: towelID, status: domain.OrderConfirmed, moq: 10, deadline: future,
-		createdAt: time.Date(2026, 11, 20, 15, 0, 0, 0, time.UTC),
-		parts:     []participation{{userID: payer.ID, quantity: 10}},
-	})
-	orders.seed(storedOrder{
-		id: openID, productID: towelID, status: domain.OrderOpen, moq: 20, deadline: future,
-		createdAt: time.Date(2026, 11, 18, 15, 0, 0, 0, time.UTC),
-		parts:     []participation{{userID: payer.ID, quantity: 2}},
-	})
-
-	early, _ := request(t, router, http.MethodPost, "/orders/"+openID.String()+"/disputes", map[string]any{"reason": "The towels arrived torn"}, payerCookie, http.StatusBadRequest)
-	if early["message"] != "This order cannot be disputed" {
-		t.Fatalf("open = %#v", early)
-	}
-	outsider, _ := request(t, router, http.MethodPost, "/orders/"+confirmedID.String()+"/disputes", map[string]any{"reason": "The towels arrived torn"}, outsiderCookie, http.StatusForbidden)
-	if outsider["message"] != "You are not part of this order" {
-		t.Fatalf("outsider = %#v", outsider)
-	}
-	short, _ := request(t, router, http.MethodPost, "/orders/"+confirmedID.String()+"/disputes", map[string]any{"reason": "short"}, payerCookie, http.StatusUnprocessableEntity)
-	if short["fieldErrors"].(map[string]any)["reason"] != "Use at least 8 characters" {
-		t.Fatalf("short = %#v", short)
-	}
-
-	opened, _ := request(t, router, http.MethodPost, "/orders/"+confirmedID.String()+"/disputes", map[string]any{"reason": "The towels arrived torn"}, payerCookie, http.StatusCreated)
-	rows := opened["disputes"].([]any)
-	if len(rows) != 1 || rows[0].(map[string]any)["status"] != domain.DisputeOpen || rows[0].(map[string]any)["reason"] != "The towels arrived torn" {
-		t.Fatalf("opened = %#v", opened["disputes"])
-	}
-	again, _ := request(t, router, http.MethodPost, "/orders/"+confirmedID.String()+"/disputes", map[string]any{"reason": "The towels arrived torn"}, payerCookie, http.StatusConflict)
-	if again["message"] != "You already have an open dispute on this order" {
-		t.Fatalf("again = %#v", again)
-	}
-
-	disputeID := rows[0].(map[string]any)["id"].(string)
-	blank, _ := request(t, router, http.MethodPost, "/admin/disputes/"+disputeID+"/resolve", map[string]any{"outcome": "Replacement sent"}, adminCookie, http.StatusUnprocessableEntity)
-	if blank["fieldErrors"].(map[string]any)["decision"] != "Choose who the dispute is resolved for" {
-		t.Fatalf("blank = %#v", blank)
-	}
-	request(t, router, http.MethodPost, "/admin/disputes/"+disputeID+"/resolve", map[string]any{"decision": "nobody"}, adminCookie, http.StatusUnprocessableEntity)
-	resolved, _ := request(t, router, http.MethodPost, "/admin/disputes/"+disputeID+"/resolve", map[string]any{"decision": "buyer", "outcome": "  Refund issued  "}, adminCookie, http.StatusOK)
-	if resolved["status"] != domain.DisputeResolved || resolved["decision"] != domain.DecisionBuyer || resolved["outcome"] != "Refund issued" || resolved["productName"] == "" {
-		t.Fatalf("resolved = %#v", resolved)
-	}
-	buyerView, _ := request(t, router, http.MethodGet, "/orders/"+confirmedID.String(), nil, payerCookie, http.StatusOK)
-	if buyerView["disputes"].([]any)[0].(map[string]any)["decision"] != domain.DecisionBuyer {
-		t.Fatalf("buyer view = %#v", buyerView["disputes"])
-	}
-	repeat, _ := request(t, router, http.MethodPost, "/admin/disputes/"+disputeID+"/resolve", map[string]any{"decision": "supplier"}, adminCookie, http.StatusBadRequest)
-	if repeat["message"] != "This dispute is already resolved" {
-		t.Fatalf("repeat = %#v", repeat)
-	}
-	listed, _ := requestList(t, router, "/admin/disputes", adminCookie, http.StatusOK)
-	if len(listed) != 1 || listed[0].(map[string]any)["id"] != disputeID {
-		t.Fatalf("listed = %#v", listed)
-	}
-}
-
 func collectedQuantity(order *storedOrder) int {
 	total := 0
 	for _, part := range order.parts {
 		total += part.quantity
 	}
 	return total
+}
+
+func TestChangeQuantityWhileOpen(t *testing.T) {
+	users := newFakeUsers()
+	router, tokens := orderRouter(newMemOrders(), users)
+	_, creator := signedIn(t, users, tokens, domain.RoleBusiness, "change-creator@harbor.example")
+	_, joiner := signedIn(t, users, tokens, domain.RoleBusiness, "change-joiner@harbor.example")
+	_, outsider := signedIn(t, users, tokens, domain.RoleBusiness, "change-outsider@harbor.example")
+
+	// Mailers: the supplier minimum is 100.
+	created, _ := request(t, router, http.MethodPost, "/orders", map[string]any{"productId": mailerID.String(), "deadline": "2099-01-15", "quantity": 10}, creator, http.StatusCreated)
+	path := "/orders/" + created["id"].(string) + "/participation"
+
+	request(t, router, http.MethodPut, path, map[string]any{"quantity": 5}, nil, http.StatusUnauthorized)
+	request(t, router, http.MethodPut, path, map[string]any{"quantity": 0}, creator, http.StatusUnprocessableEntity)
+	request(t, router, http.MethodPut, path, map[string]any{"quantity": 5}, outsider, http.StatusForbidden)
+
+	lower, _ := request(t, router, http.MethodPut, path, map[string]any{"quantity": 4}, creator, http.StatusOK)
+	if intField(t, lower, "yourQuantity") != 4 || intField(t, lower, "collectedQty") != 4 || lower["status"] != domain.OrderOpen {
+		t.Fatalf("lower = %#v", lower)
+	}
+	request(t, router, http.MethodPost, "/orders/"+created["id"].(string)+"/join", map[string]any{"quantity": 30}, joiner, http.StatusOK)
+	higher, _ := request(t, router, http.MethodPut, path, map[string]any{"quantity": 70}, creator, http.StatusOK)
+	if intField(t, higher, "collectedQty") != 100 || higher["status"] != domain.OrderConfirmed {
+		t.Fatalf("higher = %#v", higher)
+	}
+	// Confirmed and nobody has paid: still changeable, but not below the minimum.
+	below, _ := request(t, router, http.MethodPut, path, map[string]any{"quantity": 10}, creator, http.StatusUnprocessableEntity)
+	if below["fieldErrors"].(map[string]any)["quantity"] != "Enter at least 70 so the order stays above the supplier minimum" {
+		t.Fatalf("below = %#v", below)
+	}
+	raised, _ := request(t, router, http.MethodPut, path, map[string]any{"quantity": 80}, creator, http.StatusOK)
+	if intField(t, raised, "collectedQty") != 110 || raised["status"] != domain.OrderConfirmed {
+		t.Fatalf("raised = %#v", raised)
+	}
+	request(t, router, http.MethodPost, "/orders/"+created["id"].(string)+"/pay", map[string]any{"shippingAddress": "12 Dock Street", "deliveryMethod": "pickup"}, joiner, http.StatusOK)
+	locked, _ := request(t, router, http.MethodPut, path, map[string]any{"quantity": 90}, creator, http.StatusBadRequest)
+	if locked["message"] != "Someone already paid, so quantities can no longer change" {
+		t.Fatalf("locked = %#v", locked)
+	}
+}
+
+func TestCoBuyersSeeEachOtherButNotOutsiders(t *testing.T) {
+	users := newFakeUsers()
+	router, tokens := orderRouter(newMemOrders(), users)
+	creatorUser, creator := signedIn(t, users, tokens, domain.RoleBusiness, "co-creator@harbor.example")
+	joinerUser, joiner := signedIn(t, users, tokens, domain.RoleBusiness, "co-joiner@harbor.example")
+	_, outsider := signedIn(t, users, tokens, domain.RoleBusiness, "co-outsider@harbor.example")
+
+	created, _ := request(t, router, http.MethodPost, "/orders", map[string]any{"productId": mailerID.String(), "deadline": "2099-01-15", "quantity": 10}, creator, http.StatusCreated)
+	id := created["id"].(string)
+	request(t, router, http.MethodPost, "/orders/"+id+"/join", map[string]any{"quantity": 20}, joiner, http.StatusOK)
+
+	asCreator, _ := request(t, router, http.MethodGet, "/orders/"+id, nil, creator, http.StatusOK)
+	others := asCreator["coBuyers"].([]any)
+	if len(others) != 1 {
+		t.Fatalf("creator sees %#v", others)
+	}
+	other := others[0].(map[string]any)
+	if !sameStrings(mapKeys(other), []string{"businessName", "contactName", "email", "quantity"}) || intField(t, other, "quantity") != 20 ||
+		other["email"] != joinerUser.ID.String()[:8]+"@harbor.example" {
+		t.Fatalf("co-buyer = %#v", other)
+	}
+	asJoiner, _ := request(t, router, http.MethodGet, "/orders/"+id, nil, joiner, http.StatusOK)
+	if got := asJoiner["coBuyers"].([]any); len(got) != 1 || got[0].(map[string]any)["email"] != creatorUser.ID.String()[:8]+"@harbor.example" {
+		t.Fatalf("joiner sees %#v", got)
+	}
+	asOutsider, _ := request(t, router, http.MethodGet, "/orders/"+id, nil, outsider, http.StatusOK)
+	if len(asOutsider["coBuyers"].([]any)) != 0 || len(asOutsider["participants"].([]any)) != 0 {
+		t.Fatalf("outsider sees %#v %#v", asOutsider["coBuyers"], asOutsider["participants"])
+	}
+	anon, _ := request(t, router, http.MethodGet, "/orders/"+id, nil, nil, http.StatusOK)
+	if len(anon["coBuyers"].([]any)) != 0 {
+		t.Fatalf("visitor sees %#v", anon["coBuyers"])
+	}
 }
