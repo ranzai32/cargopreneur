@@ -8,7 +8,6 @@ type ProgressBarProps = {
   target: number
   tiers?: PriceTier[]
   unit?: string
-  showScaleNote?: boolean
 }
 
 export function ProgressBar({
@@ -16,7 +15,6 @@ export function ProgressBar({
   target,
   tiers = [],
   unit = '',
-  showScaleNote = false,
 }: ProgressBarProps) {
   const tierPeak = tiers.reduce((max, tier) => Math.max(max, tier.minQty), 0)
   const scale = Math.max(target, current, tierPeak, 1)
@@ -103,11 +101,6 @@ export function ProgressBar({
           )
         })}
       </ul>
-      {showScaleNote && (
-        <p className="mt-2 text-sm text-ink-700">
-          Tiers above the minimum are marked further along the bar.
-        </p>
-      )}
     </div>
   )
 }

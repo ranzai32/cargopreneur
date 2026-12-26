@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { cn } from '../lib/format'
 
-type Variant = 'primary' | 'secondary' | 'outline' | 'onBrand' | 'ghost'
+type Variant = 'primary' | 'secondary' | 'outline' | 'onBrand' | 'outlineOnBrand' | 'ghostOnBrand' | 'highlight' | 'outlineInk' | 'ghost'
 type Size = 'sm' | 'md' | 'lg' | 'xl'
 
 const variantClass: Record<Variant, string> = {
@@ -11,6 +11,10 @@ const variantClass: Record<Variant, string> = {
     'border border-ink-300 bg-white text-ink-900 hover:border-ink-400 hover:bg-ink-50',
   outline: 'border border-accent-700 bg-white text-accent-700 hover:bg-accent-50',
   onBrand: 'bg-white text-accent-700 hover:bg-accent-50',
+  outlineOnBrand: 'border border-white text-white hover:bg-white/10',
+  ghostOnBrand: 'text-white hover:bg-white/10',
+  highlight: 'bg-pool-mine text-ink hover:bg-[#ffd084]',
+  outlineInk: 'border border-ink text-ink hover:bg-ink/10',
   ghost: 'bg-transparent text-ink-800 hover:bg-ink-100',
 }
 

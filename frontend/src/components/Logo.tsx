@@ -1,9 +1,9 @@
-export function Logo({ className = '' }: { className?: string }) {
+export function Logo({ className = '', onBrand = false }: { className?: string; onBrand?: boolean }) {
   return (
-    <span className={`inline-flex items-center gap-2.5 text-ink-950 ${className}`}>
+    <span className={`inline-flex items-center gap-2.5 ${onBrand ? 'text-white' : 'text-ink-950'} ${className}`}>
       <svg
         viewBox="0 0 32 32"
-        className="size-7 shrink-0 text-accent-800"
+        className={`size-7 shrink-0 ${onBrand ? 'text-pool-mine' : 'text-accent-800'}`}
         aria-hidden="true"
       >
         <path
