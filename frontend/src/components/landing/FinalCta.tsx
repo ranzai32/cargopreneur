@@ -1,6 +1,6 @@
 import { Button } from '../Button'
 import { Container } from '../Container'
-import { Pallet } from './Pallet'
+import { Pallet } from '../Pallet'
 
 export function FinalCta() {
   return (

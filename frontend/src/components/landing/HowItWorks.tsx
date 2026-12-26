@@ -1,7 +1,7 @@
 import { Container } from '../Container'
 import { Section } from '../Section'
-import { Pallet } from './Pallet'
-import type { CartonGroup } from './Pallet'
+import { Pallet } from '../Pallet'
+import type { CartonGroup } from '../Pallet'
 import { SectionHeading } from './SectionHeading'
 
 const steps: Array<{ title: string; body: string; groups: CartonGroup[] }> = [
