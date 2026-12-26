@@ -76,6 +76,7 @@ type Order struct {
 	YourShippingFee    *float64
 	YourReceiptStatus  *string
 	YourRefundedAmount *float64
+	YourAmountPaid     *float64
 	YourAutoReceived   *bool
 	// The viewer's own delivery address and dates, never another buyer's.
 	YourShippingAddress *string
@@ -138,6 +139,7 @@ type OrderJSON struct {
 	YourShippingFee     *float64            `json:"yourShippingFee"`
 	YourReceiptStatus   *string             `json:"yourReceiptStatus"`
 	YourRefundedAmount  *float64            `json:"yourRefundedAmount"`
+	YourAmountPaid      *float64            `json:"yourAmountPaid"`
 	YourAutoReceived    *bool               `json:"yourAutoReceived"`
 	YourShippingAddress *string             `json:"yourShippingAddress"`
 	YourPaidAt          *time.Time          `json:"yourPaidAt"`
@@ -202,6 +204,7 @@ func (o Order) JSON() OrderJSON {
 		YourShippingFee:     o.YourShippingFee,
 		YourReceiptStatus:   o.YourReceiptStatus,
 		YourRefundedAmount:  o.YourRefundedAmount,
+		YourAmountPaid:      o.YourAmountPaid,
 		YourAutoReceived:    o.YourAutoReceived,
 		YourShippingAddress: o.YourShippingAddress,
 		YourPaidAt:          o.YourPaidAt,

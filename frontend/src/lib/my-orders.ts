@@ -97,8 +97,9 @@ export function myOrderState(order: ApiOrder): MyOrderState {
     : { group: 'delivery', headline: 'You have paid', detail: 'The supplier ships after every business in the order has paid.', stepsDone: 2 }
 }
 
-/** Your share at the price the pool has reached, plus the delivery you chose. */
+/** What you paid, or your share at the price the pool has reached plus the delivery you chose. */
 export function myOrderTotal(order: ApiOrder): number | null {
+  if (typeof order.yourAmountPaid === 'number') return order.yourAmountPaid
   const quantity = order.yourQuantity ?? 0
   const tier = resolveTier(order.collectedQty, order.product.priceTiers.map((item) => ({ minQty: item.minQty, price: item.unitPrice })))
   if (!tier) return null

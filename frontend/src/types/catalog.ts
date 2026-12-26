@@ -165,6 +165,7 @@ export type ApiOrder = {
   yourShippingFee: number | null
   yourReceiptStatus: ReceiptStatus | null
   yourRefundedAmount?: number | null
+  yourAmountPaid?: number | null
   yourAutoReceived?: boolean | null
   /** Your own delivery address and dates; other buyers' are never sent. */
   yourShippingAddress?: string | null

@@ -6,7 +6,7 @@ import { Card } from '../components/Card'
 import { Container } from '../components/Container'
 import { PageLayout } from '../components/PageLayout'
 import { TextField } from '../components/TextField'
-import { fieldErrorsOf, isApiError, useAppState } from '../lib/app-state'
+import { fieldErrorsOf, isApiError, runsShop, useAppState } from '../lib/app-state'
 
 export function LoginPage() {
   const { login } = useAppState()
@@ -29,8 +29,8 @@ export function LoginPage() {
     if (Object.keys(nextErrors).length > 0) return
     setPending(true)
     try {
-      await login(email, password)
-      navigate(from)
+      const user = await login(email, password)
+      navigate(runsShop(user) ? '/supplier' : from)
     } catch (error) {
       setFieldErrors(fieldErrorsOf(error))
       setMessage(isApiError(error) ? error.message : 'Could not log in')

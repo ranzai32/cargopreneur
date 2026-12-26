@@ -1,11 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { FormEvent } from 'react'
-import { Link, NavLink } from 'react-router-dom'
+import { NavLink } from 'react-router-dom'
 import { Button } from '../../components/Button'
-import { Card } from '../../components/Card'
 import { Container } from '../../components/Container'
-import { PageHeader } from '../../components/PageHeader'
 import { PageLayout } from '../../components/PageLayout'
 import { TextField } from '../../components/TextField'
 import { CategoryField, TagsField } from '../../components/ProductFields'
@@ -14,8 +12,8 @@ import { ParticipantCard } from '../../components/ParticipantCard'
 import { PriceLevels, draftsFrom, sortDrafts, tiersFrom, validateTiers } from '../../components/PriceLevels'
 import type { TierDraft } from '../../components/PriceLevels'
 import { mediaUrl } from '../../lib/media'
-import { fieldErrorsOf, isApiError, useAppState } from '../../lib/app-state'
-import { formatNumber } from '../../lib/format'
+import { fieldErrorsOf, isApiError, runsShop, useAppState } from '../../lib/app-state'
+import { cn, formatNumber } from '../../lib/format'
 import type { ApiOrder, ApiProduct } from '../../types/catalog'
 import { StatusBadge } from '../OrdersPage'
 
@@ -44,22 +42,35 @@ export function SupplierOrdersPage() {
 
 export function SupplierFrame({ title, lede, children }: { title: string; lede: string; children: ReactNode }) {
   const { user, ready } = useAppState()
-  const supplier = user?.role === 'supplier' && user.supplierId
+  const supplier = runsShop(user)
+
+  useEffect(() => {
+    document.title = `${title} · CargoPrener`
+  }, [title])
+
   return (
     <PageLayout>
-      <Container className="py-section">
-        <PageHeader title={title} lede={lede} />
-        {!ready && <p className="mt-8 text-ink-700">Loading…</p>}
+      <Container className="pt-8 pb-18 text-[17px] leading-normal text-ink sm:pt-11">
+        <h1 className="font-serif text-[40px] leading-[1.05] font-semibold tracking-[-0.02em] sm:text-5xl">{title}</h1>
+        <p className="mt-2 max-w-[60ch] text-[19px] text-ink-soft">{lede}</p>
+        {!ready && <p className="mt-8 text-ink-soft">Loading…</p>}
         {ready && !supplier && <p role="alert" className="mt-8 text-danger">You do not have access to this</p>}
         {ready && supplier && (
           <>
-            <nav aria-label="Supplier" className="mt-6 flex flex-wrap gap-2">
-              {links.map((link) => (
-                <NavLink key={link.to} to={link.to} end={link.to === '/supplier'} className={({ isActive }) => isActive ? 'rounded-md bg-accent-700 px-3 py-2 text-sm font-semibold text-white' : 'rounded-md border border-ink-300 bg-white px-3 py-2 text-sm font-semibold text-ink-800'}>
+            <nav aria-label="Supplier" className="mt-8 flex flex-wrap gap-x-5 border-b border-line sm:gap-x-6.5">
+              {[...links, { to: `/suppliers/${user?.supplierId}`, label: 'Public page' }, { to: '/account', label: 'My account' }].map((link) => (
+                <NavLink
+                  key={link.to}
+                  to={link.to}
+                  end={link.to === '/supplier'}
+                  className={({ isActive }) => cn(
+                    '-mb-px border-b-3 py-3 font-semibold',
+                    isActive ? 'border-accent-700 text-accent-700' : 'border-transparent text-muted hover:text-ink',
+                  )}
+                >
                   {link.label}
                 </NavLink>
               ))}
-              <Link to={`/suppliers/${user.supplierId}`} className="rounded-md border border-ink-300 bg-white px-3 py-2 text-sm font-semibold text-ink-800">Public page</Link>
             </nav>
             <div className="mt-8">{children}</div>
           </>
@@ -70,7 +81,7 @@ export function SupplierFrame({ title, lede, children }: { title: string; lede: 
 }
 
 function ProductDesk() {
-  const [products, setProducts] = useState<ApiProduct[]>([])
+  const [products, setProducts] = useState<ApiProduct[] | null>(null)
   const [editing, setEditing] = useState<ApiProduct | null>(null)
   const [message, setMessage] = useState('')
 
@@ -93,18 +104,23 @@ function ProductDesk() {
         }}
       />
       <div>
-        {message && <p className="mb-4 text-sm text-ink-800">{message}</p>}
-        <ul className="grid gap-3">
-          {products.map((product) => (
+        {message && <p role="status" className="mb-4 text-ink-soft">{message}</p>}
+        {!products && !message && <p role="status" className="text-ink-soft">Loading products…</p>}
+        {products?.length === 0 && <p className="text-ink-soft">No products yet. Add your first one with the form.</p>}
+        <ul className="grid gap-4">
+          {products?.map((product) => (
             <li key={product.id}>
-              <Card className="p-4">
-                <h2 className="font-serif text-xl text-ink-950">{product.name}</h2>
-                <p className="mt-1 text-sm text-ink-700">{product.category} · {product.reviewCount} reviews</p>
-                <div className="mt-3 flex gap-2">
-                  <Button size="sm" variant="secondary" onClick={() => setEditing(product)}>Edit</Button>
-                  <Button size="sm" variant="ghost" onClick={() => void removeProduct(product, reload, setMessage)}>Delete</Button>
+              <article className="flex gap-4 rounded-2xl bg-white p-4">
+                {product.imageUrl && <img src={mediaUrl(product.imageUrl)} alt="" className="size-20 shrink-0 rounded-md object-cover" />}
+                <div className="min-w-0">
+                  <h2 className="font-serif text-xl leading-tight font-semibold break-words">{product.name}</h2>
+                  <p className="mt-1 text-muted">{product.category} · {product.reviewCount} {product.reviewCount === 1 ? 'review' : 'reviews'}</p>
+                  <div className="mt-3 flex gap-2">
+                    <Button size="sm" variant="outline" onClick={() => setEditing(product)}>Edit</Button>
+                    <Button size="sm" variant="ghost" onClick={() => void removeProduct(product, reload, setMessage)}>Delete</Button>
+                  </div>
                 </div>
-              </Card>
+              </article>
             </li>
           ))}
         </ul>
@@ -210,8 +226,8 @@ function ProductForm({ product, onSaved }: { product: ApiProduct | null; onSaved
   }
 
   return (
-    <Card className="p-5 sm:p-6">
-      <h2 className="font-serif text-2xl text-ink-950">{product ? 'Edit product' : 'New product'}</h2>
+    <section className="self-start rounded-2xl bg-white p-5 sm:p-7">
+      <h2 className="font-serif text-2xl font-semibold">{product ? 'Edit product' : 'New product'}</h2>
       <form className="mt-4 grid gap-4" onSubmit={handleSubmit}>
         {formMessage && <p role="alert" className="text-sm text-danger">{formMessage}</p>}
         <TextField id="sp-name" label="Name" value={name} error={errors.name} onChange={(event) => setName(event.target.value)} />
@@ -221,7 +237,7 @@ function ProductForm({ product, onSaved }: { product: ApiProduct | null; onSaved
         <TextField id="sp-unit" label="Unit" value={unit} error={errors.unit} onChange={(event) => setUnit(event.target.value)} />
         <TextField id="sp-retail" label="Retail price" type="number" min={0} step="0.01" value={retailPrice} error={errors.retailPrice} onChange={(event) => setRetailPrice(event.target.value)} />
         <PriceLevels id="sp-tiers" tiers={tiers} onChange={setTiers} errors={errors} unit={unit} retailPrice={retailPrice} />
-        <label className="block text-sm font-semibold text-ink-900">
+        <label className="block text-sm font-semibold text-ink">
           Photo
           <input
             type="file"
@@ -229,25 +245,24 @@ function ProductForm({ product, onSaved }: { product: ApiProduct | null; onSaved
             className="mt-1.5 block w-full text-sm"
             onChange={(event) => void handlePhoto(event.target.files?.[0])}
           />
-          <span className="mt-1 block text-xs font-normal text-ink-600">JPEG, PNG, or WebP, up to 5 MB.</span>
+          <span className="mt-1 block text-xs font-normal text-muted">JPEG, PNG, or WebP, up to 5 MB.</span>
         </label>
-        {uploading && <p className="text-sm text-ink-700">Uploading photo…</p>}
+        {uploading && <p className="text-sm text-ink-soft">Uploading photo…</p>}
         {errors.imageUrl && <p className="text-sm text-danger">{errors.imageUrl}</p>}
         {imageUrl && !uploading && (
           <div>
             <img src={mediaUrl(imageUrl)} alt="" className="aspect-[4/3] w-full rounded-md object-cover" />
-            <button type="button" className="mt-2 text-sm font-semibold text-accent-800" onClick={() => setImageUrl('')}>Remove photo</button>
+            <button type="button" className="mt-2 text-sm font-semibold text-accent-700" onClick={() => setImageUrl('')}>Remove photo</button>
           </div>
         )}
         <Button type="submit" disabled={pending || uploading}>{pending ? 'Saving…' : product ? 'Save product' : 'Add product'}</Button>
       </form>
-    </Card>
+    </section>
   )
 }
 
-
 function OrderDesk() {
-  const [orders, setOrders] = useState<ApiOrder[]>([])
+  const [orders, setOrders] = useState<ApiOrder[] | null>(null)
   const [message, setMessage] = useState('')
   const [updating, setUpdating] = useState('')
 
@@ -264,7 +279,7 @@ function OrderDesk() {
     setMessage('')
     try {
       const updated = ship ? await api.supplierShip(id) : await api.supplierDeliver(id)
-      setOrders((current) => current.map((item) => (item.id === updated.id ? updated : item)))
+      setOrders((current) => (current ?? []).map((item) => (item.id === updated.id ? updated : item)))
     } catch (error) {
       setMessage(isApiError(error) ? error.message : 'Could not update the shipment')
     } finally {
@@ -274,9 +289,11 @@ function OrderDesk() {
 
   return (
     <div>
-      {message && <p className="mb-4 text-sm text-danger">{message}</p>}
-      <ul className="grid gap-4">
-        {orders.map((order) => {
+      {message && <p role="alert" className="mb-4 text-danger">{message}</p>}
+      {!orders && !message && <p role="status" className="text-ink-soft">Loading orders…</p>}
+      {orders?.length === 0 && <p className="text-ink-soft">No orders yet. They appear here when buyers order your products.</p>}
+      <ul className="grid gap-6">
+        {orders?.map((order) => {
           const parts = order.participants ?? []
           const paidCount = parts.filter((part) => part.paymentStatus === 'paid').length
           // The server ships only once the whole pool has paid (order status "paid").
@@ -284,17 +301,17 @@ function OrderDesk() {
           const waitingForPayment = order.status === 'confirmed' && parts.length > 0
           return (
             <li key={order.id}>
-              <Card className="p-5">
+              <article className="rounded-2xl bg-white p-5 sm:p-7">
                 <StatusBadge status={order.status} />
-                <h2 className="mt-3 font-serif text-2xl text-ink-950">{order.product.name}</h2>
-                <p className="mt-1 text-sm text-ink-700">{formatNumber(order.collectedQty)} / {formatNumber(order.moq)} {order.product.unit}</p>
+                <h2 className="mt-3 font-serif text-2xl leading-tight font-semibold break-words sm:text-[28px]">{order.product.name}</h2>
+                <p className="mt-1 text-sm text-ink-soft">{formatNumber(order.collectedQty)} / {formatNumber(order.moq)} {order.product.unit}</p>
                 {waitingForPayment && (
                   <p className="mt-3 rounded-md bg-warning-soft px-3 py-2 text-sm text-warning">
                     {paidCount} of {parts.length} buyers paid. You can ship once everyone has paid.
                   </p>
                 )}
                 {order.status === 'open' && (
-                  <p className="mt-3 rounded-md bg-ink-50 px-3 py-2 text-sm text-ink-700">
+                  <p className="mt-3 rounded-md bg-ink-50 px-3 py-2 text-sm text-ink-soft">
                     Still collecting: the pool needs {formatNumber(Math.max(0, order.moq - order.collectedQty))} more {order.product.unit} before buyers pay.
                   </p>
                 )}
@@ -316,7 +333,7 @@ function OrderDesk() {
                             ) : canDeliver ? (
                               <Button size="sm" disabled={updating !== ''} onClick={() => void update(participant.id, false)}>Mark as delivered</Button>
                             ) : waiting ? (
-                              <p className="text-sm text-ink-600">Paid. Ready to ship once every buyer in this order has paid.</p>
+                              <p className="text-sm text-muted">Paid. Ready to ship once every buyer in this order has paid.</p>
                             ) : null
                           }
                         />
@@ -324,7 +341,7 @@ function OrderDesk() {
                     )
                   })}
                 </ul>
-              </Card>
+              </article>
             </li>
           )
         })}

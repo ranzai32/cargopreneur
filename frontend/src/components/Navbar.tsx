@@ -5,7 +5,7 @@ import { Button } from './Button'
 import { Container } from './Container'
 import { Logo } from './Logo'
 import { NotificationBell } from './NotificationBell'
-import { useAppState } from '../lib/app-state'
+import { runsShop, useAppState } from '../lib/app-state'
 import { cn } from '../lib/format'
 import { needsYou, useMyOrders } from '../lib/my-orders'
 
@@ -25,8 +25,8 @@ export function Navbar({ onBrand = false }: { onBrand?: boolean }) {
   const showMyOrders = Boolean(user) && (user?.role === 'business' || (myOrders?.length ?? 0) > 0)
   const roleLinks = user?.role === 'admin'
     ? [...links, { href: '/admin/suppliers', label: 'Admin' }]
-    : user?.role === 'supplier'
-      ? [...links, { href: '/supplier', label: 'My shop' }]
+    : runsShop(user)
+      ? [{ href: '/supplier', label: 'My shop' }]
       : links
   const navLinks = showMyOrders ? [...roleLinks, { href: myOrdersPath, label: 'My orders' }] : roleLinks
   const [open, setOpen] = useState(false)
@@ -108,7 +108,7 @@ export function Navbar({ onBrand = false }: { onBrand?: boolean }) {
   return (
     <header ref={headerRef} className={cn('sticky top-0 z-40 border-b', onBrand ? 'border-brand-line bg-accent-700' : 'border-ink-200 bg-ink-50')}>
       <Container className="flex h-16 items-center justify-between gap-4">
-        <Link to="/" className={cn('rounded-md', onBrand && 'focus-visible:outline-white')}>
+        <Link to={runsShop(user) ? '/supplier' : '/'} className={cn('rounded-md', onBrand && 'focus-visible:outline-white')}>
           <Logo onBrand={onBrand} />
         </Link>
         <nav aria-label="Primary" className="hidden items-center gap-6 lg:flex">

@@ -8,6 +8,7 @@ import { PageLayout } from '../components/PageLayout'
 import { RegionField } from '../components/RegionField'
 import { TextField } from '../components/TextField'
 import { fieldErrorsOf, isApiError, useAppState } from '../lib/app-state'
+import { supplierContactLink } from '../lib/contact'
 
 const empty = { businessName: '', contactName: '', email: '', password: '', region: '' }
 
@@ -75,6 +76,9 @@ export function RegisterPage() {
           </form>
           <p className="mt-4 text-sm text-ink-700">
             Already registered? <Link to="/login" className="font-semibold text-accent-800">Log in</Link>
+          </p>
+          <p className="mt-4 border-t border-ink-200 pt-4 text-sm text-ink-700">
+            Are you a supplier? <a href={supplierContactLink} className="font-semibold text-accent-800">Contact us</a>. We will check your company and create your account. Only buyers can sign up on their own.
           </p>
         </Card>
       </Container>
