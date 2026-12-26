@@ -41,6 +41,7 @@ export const exampleOrder: Order = {
 
 export const exampleQuantity = {
   min: 1,
-  max: 120,
+  // Fills the pallet exactly to the last price tier.
+  max: 102,
   initial: 24,
 }

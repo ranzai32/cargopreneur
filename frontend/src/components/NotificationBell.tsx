@@ -15,7 +15,7 @@ const memory = {
   toast: null as ApiNotification | null,
 }
 
-export function NotificationBell() {
+export function NotificationBell({ onBrand = false }: { onBrand?: boolean }) {
   const { user, loadNotifications, markNotificationsRead } = useAppState()
   const userId = user?.id ?? ''
   if (memory.userId !== userId) {
@@ -104,8 +104,9 @@ export function NotificationBell() {
       <button
         type="button"
         className={cn(
-          'inline-flex size-11 items-center justify-center rounded-md hover:bg-ink-100',
-          unread ? 'text-amber-500' : 'text-ink-900',
+          'inline-flex size-11 items-center justify-center rounded-md',
+          onBrand ? 'hover:bg-white/10 focus-visible:outline-white' : 'hover:bg-ink-100',
+          unread ? (onBrand ? 'text-pool-mine' : 'text-amber-500') : onBrand ? 'text-white' : 'text-ink-900',
         )}
         aria-expanded={open}
         aria-controls={panelId}

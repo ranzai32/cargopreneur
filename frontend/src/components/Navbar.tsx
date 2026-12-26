@@ -6,6 +6,7 @@ import { Container } from './Container'
 import { Logo } from './Logo'
 import { NotificationBell } from './NotificationBell'
 import { useAppState } from '../lib/app-state'
+import { cn } from '../lib/format'
 
 const links = [
   { href: '/#how-it-works', label: 'How it works' },
@@ -13,7 +14,7 @@ const links = [
   { href: '/orders', label: 'Open orders' },
 ]
 
-export function Navbar() {
+export function Navbar({ onBrand = false }: { onBrand?: boolean }) {
   const { user, ready, logout } = useAppState()
   const navLinks = user?.role === 'admin'
     ? [...links, { href: '/admin/suppliers', label: 'Admin' }]
@@ -97,31 +98,37 @@ export function Navbar() {
   }
 
   return (
-    <header ref={headerRef} className="sticky top-0 z-40 border-b border-ink-200 bg-ink-50">
+    <header ref={headerRef} className={cn('sticky top-0 z-40 border-b', onBrand ? 'border-brand-line bg-accent-700' : 'border-ink-200 bg-ink-50')}>
       <Container className="flex h-16 items-center justify-between gap-4">
-        <Link to="/" className="rounded-md">
-          <Logo />
+        <Link to="/" className={cn('rounded-md', onBrand && 'focus-visible:outline-white')}>
+          <Logo onBrand={onBrand} />
         </Link>
         <nav aria-label="Primary" className="hidden items-center gap-6 lg:flex">
           {navLinks.map((link) => (
             <Link
               key={link.href}
               to={link.href}
-              className="rounded-sm text-sm font-semibold text-ink-800 hover:text-accent-800"
+              className={cn(
+                'rounded-sm text-sm font-semibold',
+                onBrand ? 'text-white hover:text-pool-mine focus-visible:outline-white' : 'text-ink-800 hover:text-accent-800',
+              )}
             >
               {link.label}
             </Link>
           ))}
         </nav>
         <div className="flex items-center gap-2">
-          {ready && user && <NotificationBell />}
+          {ready && user && <NotificationBell onBrand={onBrand} />}
           <div className="hidden items-center gap-2 lg:flex">
-            <AccountActions userName={ready ? user?.businessName : undefined} onLogout={logout} />
+            <AccountActions userName={ready ? user?.businessName : undefined} onLogout={logout} onBrand={onBrand} />
           </div>
           <button
             ref={toggleRef}
             type="button"
-            className="inline-flex size-11 items-center justify-center rounded-md text-ink-900 hover:bg-ink-100 lg:hidden"
+            className={cn(
+              'inline-flex size-11 items-center justify-center rounded-md lg:hidden',
+              onBrand ? 'text-white hover:bg-white/10 focus-visible:outline-white' : 'text-ink-900 hover:bg-ink-100',
+            )}
             aria-expanded={open}
             aria-controls={menuId}
             aria-label="Menu"
@@ -162,18 +169,24 @@ function AccountActions({
   userName,
   onLogout,
   stacked = false,
+  onBrand = false,
 }: {
   userName?: string
   onLogout: () => Promise<void>
   stacked?: boolean
+  onBrand?: boolean
 }) {
   if (userName) {
     return (
       <>
-        <Link to="/account" className={stacked ? 'px-2 text-sm font-semibold text-ink-900 hover:text-accent-800' : 'max-w-40 truncate rounded-sm text-sm font-semibold text-ink-900 hover:text-accent-800'}>
+        <Link to="/account" className={cn(
+            'text-sm font-semibold',
+            stacked ? 'px-2' : 'max-w-40 truncate rounded-sm',
+            onBrand ? 'text-white hover:text-pool-mine focus-visible:outline-white' : 'text-ink-900 hover:text-accent-800',
+          )}>
           {userName}
         </Link>
-        <Button variant="ghost" size="sm" className={stacked ? 'w-full' : undefined} onClick={() => void onLogout()}>
+        <Button variant={onBrand ? 'ghostOnBrand' : 'ghost'} size="sm" className={cn(stacked && 'w-full', onBrand && 'focus-visible:outline-white')} onClick={() => void onLogout()}>
           Log out
         </Button>
       </>
@@ -181,10 +194,10 @@ function AccountActions({
   }
   return (
     <>
-      <Button to="/login" variant={stacked ? 'secondary' : 'ghost'} size={stacked ? 'md' : 'sm'} className={stacked ? 'w-full' : undefined}>
+      <Button to="/login" variant={stacked ? 'secondary' : onBrand ? 'ghostOnBrand' : 'ghost'} size={stacked ? 'md' : 'sm'} className={cn(stacked && 'w-full', onBrand && 'focus-visible:outline-white')}>
         Log in
       </Button>
-      <Button to="/register" size={stacked ? 'md' : 'sm'} className={stacked ? 'w-full' : undefined}>
+      <Button to="/register" variant={onBrand ? 'onBrand' : 'primary'} size={stacked ? 'md' : 'sm'} className={cn(stacked && 'w-full', onBrand && 'focus-visible:outline-white')}>
         Sign up
       </Button>
     </>
