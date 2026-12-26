@@ -31,6 +31,7 @@ type ButtonProps = {
   className?: string
   children: ReactNode
   to?: string
+  href?: string
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'className' | 'children'>
 
 export function Button({
@@ -39,6 +40,7 @@ export function Button({
   className,
   children,
   to,
+  href,
   type,
   ...rest
 }: ButtonProps) {
@@ -54,6 +56,14 @@ export function Button({
       <Link to={to} className={classes}>
         {children}
       </Link>
+    )
+  }
+
+  if (href) {
+    return (
+      <a href={href} className={classes}>
+        {children}
+      </a>
     )
   }
 

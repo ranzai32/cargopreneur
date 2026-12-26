@@ -4,6 +4,7 @@ import { Hero } from '../components/landing/Hero'
 import { HowItWorks } from '../components/landing/HowItWorks'
 import { PriceComparison } from '../components/landing/PriceComparison'
 import { Reorders } from '../components/landing/Reorders'
+import { SupplierNote } from '../components/landing/SupplierNote'
 import { Trust } from '../components/landing/Trust'
 import { PageLayout } from '../components/PageLayout'
 import { quoteQuantity } from '../lib/pricing'
@@ -30,6 +31,7 @@ export function LandingPage() {
       <HowItWorks />
       <Reorders />
       <Trust />
+      <SupplierNote />
       <FinalCta />
     </PageLayout>
   )
