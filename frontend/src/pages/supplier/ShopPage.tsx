@@ -276,37 +276,58 @@ function OrderDesk() {
     <div>
       {message && <p className="mb-4 text-sm text-danger">{message}</p>}
       <ul className="grid gap-4">
-        {orders.map((order) => (
-          <li key={order.id}>
-            <Card className="p-5">
-              <StatusBadge status={order.status} />
-              <h2 className="mt-3 font-serif text-2xl text-ink-950">{order.product.name}</h2>
-              <p className="mt-1 text-sm text-ink-700">{formatNumber(order.collectedQty)} / {formatNumber(order.moq)} {order.product.unit}</p>
-              <ul className="mt-4 grid gap-3">
-                {(order.participants ?? []).map((participant, index) => {
-                  const canShip = participant.paymentStatus === 'paid' && participant.deliveryStatus === 'pending'
-                  const canDeliver = participant.paymentStatus === 'paid' && participant.deliveryStatus === 'shipped'
-                  return (
-                    <li key={participant.id}>
-                      <ParticipantCard
-                        participant={participant}
-                        unit={order.product.unit}
-                        index={index}
-                        actions={(canShip || canDeliver) && (
-                          canShip ? (
-                            <Button size="sm" disabled={updating !== ''} onClick={() => void update(participant.id, true)}>Mark as shipped</Button>
-                          ) : (
-                            <Button size="sm" disabled={updating !== ''} onClick={() => void update(participant.id, false)}>Mark as delivered</Button>
-                          )
-                        )}
-                      />
-                    </li>
-                  )
-                })}
-              </ul>
-            </Card>
-          </li>
-        ))}
+        {orders.map((order) => {
+          const parts = order.participants ?? []
+          const paidCount = parts.filter((part) => part.paymentStatus === 'paid').length
+          // The server ships only once the whole pool has paid (order status "paid").
+          const shippingOpen = order.status === 'paid' || order.status === 'completed'
+          const waitingForPayment = order.status === 'confirmed' && parts.length > 0
+          return (
+            <li key={order.id}>
+              <Card className="p-5">
+                <StatusBadge status={order.status} />
+                <h2 className="mt-3 font-serif text-2xl text-ink-950">{order.product.name}</h2>
+                <p className="mt-1 text-sm text-ink-700">{formatNumber(order.collectedQty)} / {formatNumber(order.moq)} {order.product.unit}</p>
+                {waitingForPayment && (
+                  <p className="mt-3 rounded-md bg-warning-soft px-3 py-2 text-sm text-warning">
+                    {paidCount} of {parts.length} buyers paid. You can ship once everyone has paid.
+                  </p>
+                )}
+                {order.status === 'open' && (
+                  <p className="mt-3 rounded-md bg-ink-50 px-3 py-2 text-sm text-ink-700">
+                    Still collecting: the pool needs {formatNumber(Math.max(0, order.moq - order.collectedQty))} more {order.product.unit} before buyers pay.
+                  </p>
+                )}
+                <ul className="mt-4 grid gap-3">
+                  {parts.map((participant, index) => {
+                    const paid = participant.paymentStatus === 'paid'
+                    const canShip = shippingOpen && paid && participant.deliveryStatus === 'pending'
+                    const canDeliver = shippingOpen && paid && participant.deliveryStatus === 'shipped'
+                    const waiting = !shippingOpen && paid && participant.deliveryStatus === 'pending'
+                    return (
+                      <li key={participant.id}>
+                        <ParticipantCard
+                          participant={participant}
+                          unit={order.product.unit}
+                          index={index}
+                          actions={
+                            canShip ? (
+                              <Button size="sm" disabled={updating !== ''} onClick={() => void update(participant.id, true)}>Mark as shipped</Button>
+                            ) : canDeliver ? (
+                              <Button size="sm" disabled={updating !== ''} onClick={() => void update(participant.id, false)}>Mark as delivered</Button>
+                            ) : waiting ? (
+                              <p className="text-sm text-ink-600">Paid. Ready to ship once every buyer in this order has paid.</p>
+                            ) : null
+                          }
+                        />
+                      </li>
+                    )
+                  })}
+                </ul>
+              </Card>
+            </li>
+          )
+        })}
       </ul>
     </div>
   )
