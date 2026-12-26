@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '../../components/Button'
-import { Card } from '../../components/Card'
 import { DisputeReply, DisputeStatusBadge, DisputeThread, PhotoPicker } from '../../components/Disputes'
 import { api } from '../../lib/api'
 import { fieldErrorsOf, isApiError } from '../../lib/app-state'
@@ -32,7 +31,7 @@ function DisputeDesk() {
   }, [])
 
   if (message) return <p role="alert" className="text-danger">{message}</p>
-  if (!disputes) return <p className="text-ink-700">Loading disputes…</p>
+  if (!disputes) return <p className="text-ink-soft">Loading disputes…</p>
 
   const open = disputes.filter((item) => item.status === 'open')
   const closed = disputes.filter((item) => item.status !== 'open')
@@ -45,7 +44,7 @@ function DisputeDesk() {
         <Stat label="Waiting on you" value={open.filter((item) => !item.supplierResponse).length} />
         <Stat label="Lost" value={lost} />
       </dl>
-      {open.length === 0 && <p className="text-ink-700">No open disputes. Good work.</p>}
+      {open.length === 0 && <p className="text-ink-soft">No open disputes. Good work.</p>}
       <ul className="grid gap-4">
         {open.map((item) => (
           <li key={item.id}>
@@ -58,7 +57,7 @@ function DisputeDesk() {
       </ul>
       {closed.length > 0 && (
         <div>
-          <button type="button" className="text-sm font-semibold text-accent-800" onClick={() => setShowClosed((value) => !value)}>
+          <button type="button" className="text-sm font-semibold text-accent-700" onClick={() => setShowClosed((value) => !value)}>
             {showClosed ? 'Hide' : 'Show'} closed disputes ({closed.length})
           </button>
           {showClosed && (
@@ -97,40 +96,40 @@ function SupplierDisputeCard({ dispute, onChange }: { dispute: DisputeDetail; on
   }
 
   return (
-    <Card className="p-5 sm:p-6">
+    <article className="rounded-2xl bg-white p-5 sm:p-7">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <DisputeStatusBadge dispute={dispute} />
-        <Link to={`/orders/${dispute.orderId}`} className="text-sm font-semibold text-accent-800">Open the order</Link>
+        <Link to={`/orders/${dispute.orderId}`} className="text-sm font-semibold text-accent-700">Open the order</Link>
       </div>
-      <h2 className="mt-3 font-serif text-2xl text-ink-950">{dispute.productName}</h2>
-      <p className="mt-1 text-sm text-ink-700">
+      <h2 className="mt-3 font-serif text-2xl leading-tight font-semibold break-words sm:text-[28px]">{dispute.productName}</h2>
+      <p className="mt-1 text-sm text-ink-soft">
         {dispute.businessName} · {formatQuantity(dispute.quantity, dispute.productUnit)} · paid {formatMoney(dispute.paidAmount)}
         {' · '}Delivery: {formatDeliveryStatus(dispute.deliveryStatus || null)} · Buyer: {formatReceiptStatus(dispute.receiptStatus || null)}
       </p>
       <DisputeThread dispute={dispute} buyerLabel={dispute.businessName || 'Buyer'} />
       {canRespond && (
         <form
-          className="mt-4 grid gap-3 border-t border-ink-200 pt-4"
+          className="mt-4 grid gap-3 border-t border-line pt-4"
           onSubmit={(event) => {
             event.preventDefault()
             void handleRespond()
           }}
         >
-          <label className="block text-sm font-semibold text-ink-900" htmlFor={`response-${dispute.id}`}>
+          <label className="block text-sm font-semibold text-ink" htmlFor={`response-${dispute.id}`}>
             Your response
             <textarea
               id={`response-${dispute.id}`}
               value={response}
               rows={3}
               placeholder="What happened, and what you offer: a replacement, a partial refund, or why you disagree."
-              className={`mt-1.5 block w-full rounded-md border bg-white px-3 py-2 text-base font-normal text-ink-900 ${errors.response ? 'border-danger' : 'border-ink-300'}`}
+              className={`mt-1.5 block w-full rounded-md border bg-white px-3 py-2 text-base font-normal text-ink ${errors.response ? 'border-danger' : 'border-control-line'}`}
               onChange={(event) => setResponse(event.target.value)}
             />
             {errors.response && <span className="mt-1 block text-sm font-normal text-danger">{errors.response}</span>}
           </label>
           <PhotoPicker id={`response-photos-${dispute.id}`} photos={photos} onChange={setPhotos} upload={api.supplierUpload} />
           {message && <p role="alert" className="text-sm text-danger">{message}</p>}
-          <p className="text-xs text-ink-600">You can respond once. The buyer and admins are notified.</p>
+          <p className="text-xs text-muted">You can respond once. The buyer and admins are notified.</p>
           <Button type="submit" className="w-fit" disabled={pending}>{pending ? 'Sending…' : 'Send response'}</Button>
         </form>
       )}
@@ -142,15 +141,15 @@ function SupplierDisputeCard({ dispute, onChange }: { dispute: DisputeDetail; on
           onPosted={(messages) => onChange({ ...dispute, messages })}
         />
       )}
-    </Card>
+    </article>
   )
 }
 
 function Stat({ label, value }: { label: string; value: number }) {
   return (
-    <div className="rounded-md border border-ink-200 bg-white p-3">
-      <dt className="text-xs font-semibold text-ink-600">{label}</dt>
-      <dd className="mt-1 font-serif text-2xl text-ink-950">{value}</dd>
+    <div className="rounded-2xl bg-white p-4">
+      <dt className="text-sm text-muted">{label}</dt>
+      <dd className="mt-1 font-serif text-3xl font-semibold tabular-nums">{value}</dd>
     </div>
   )
 }

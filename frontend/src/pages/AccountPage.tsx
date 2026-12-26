@@ -8,15 +8,15 @@ import { PageHeader } from '../components/PageHeader'
 import { PageLayout } from '../components/PageLayout'
 import { RegionField } from '../components/RegionField'
 import { TextField } from '../components/TextField'
+import { api } from '../lib/api'
 import type { ProfileInput } from '../lib/api'
-import { fieldErrorsOf, isApiError, useAppState } from '../lib/app-state'
+import { fieldErrorsOf, isApiError, runsShop, useAppState } from '../lib/app-state'
 import { formatNumber } from '../lib/format'
 import { myOrderState, needsYou, useMyOrders } from '../lib/my-orders'
-import type { ApiUser } from '../types/catalog'
+import type { ApiOrder, ApiUser } from '../types/catalog'
 
 export function AccountPage() {
   const { user, ready, logout } = useAppState()
-  const { orders: myOrders } = useMyOrders()
   const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
 
@@ -28,9 +28,6 @@ export function AccountPage() {
     await logout()
     navigate('/')
   }
-
-  const orders = myOrders ?? []
-  const active = orders.filter((item) => myOrderState(item).group !== 'finished').length
 
   return (
     <PageLayout>
@@ -74,19 +71,62 @@ export function AccountPage() {
                 </>
               )}
             </Card>
-            <Card className="self-start p-6">
-              <h2 className="font-serif text-2xl text-ink-950">My orders</h2>
-              <dl className="mt-4 grid grid-cols-3 gap-3">
-                <Stat label="Joined" value={orders.length} />
-                <Stat label="Active" value={active} />
-                <Stat label="Waiting for you" value={needsYou(orders)} />
-              </dl>
-              <Button to="/my-orders" className="mt-6">Go to my orders</Button>
-            </Card>
+            {runsShop(user) ? <ShopOrders /> : <MyOrders />}
           </div>
         )}
       </Container>
     </PageLayout>
+  )
+}
+
+function MyOrders() {
+  const { orders: myOrders } = useMyOrders()
+  const orders = myOrders ?? []
+  const active = orders.filter((item) => myOrderState(item).group !== 'finished').length
+
+  return (
+    <Card className="self-start p-6">
+      <h2 className="font-serif text-2xl text-ink-950">My orders</h2>
+      <dl className="mt-4 grid grid-cols-3 gap-3">
+        <Stat label="Joined" value={orders.length} />
+        <Stat label="Active" value={active} />
+        <Stat label="Waiting for you" value={needsYou(orders)} />
+      </dl>
+      <Button to="/my-orders" className="mt-6">Go to my orders</Button>
+    </Card>
+  )
+}
+
+function ShopOrders() {
+  const { orders: joined } = useMyOrders()
+  const [orders, setOrders] = useState<ApiOrder[]>([])
+  const [message, setMessage] = useState('')
+
+  useEffect(() => {
+    api.supplierOrders()
+      .then(setOrders)
+      .catch((error) => setMessage(isApiError(error) ? error.message : 'Orders could not be loaded'))
+  }, [])
+
+  const active = orders.filter((order) => order.status !== 'completed' && order.status !== 'cancelled').length
+  const toShip = orders.filter((order) => (
+    order.status === 'paid' && order.participants.some((part) => part.deliveryStatus === 'pending')
+  )).length
+
+  return (
+    <Card className="self-start p-6">
+      <h2 className="font-serif text-2xl text-ink-950">Shop orders</h2>
+      {message && <p role="alert" className="mt-4 text-sm text-danger">{message}</p>}
+      <dl className="mt-4 grid grid-cols-3 gap-3">
+        <Stat label="All" value={orders.length} />
+        <Stat label="Active" value={active} />
+        <Stat label="Ready to ship" value={toShip} />
+      </dl>
+      <div className="mt-6 flex flex-wrap gap-3">
+        <Button to="/supplier/orders">Go to shop orders</Button>
+        {(joined?.length ?? 0) > 0 && <Button to="/my-orders" variant="secondary">Orders I joined</Button>}
+      </div>
+    </Card>
   )
 }
 

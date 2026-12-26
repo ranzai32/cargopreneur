@@ -43,7 +43,7 @@ type AppState = {
   ready: boolean
   exampleMode: boolean
   user: ApiUser | null
-  login: (email: string, password: string) => Promise<void>
+  login: (email: string, password: string) => Promise<ApiUser>
   register: (input: RegisterInput) => Promise<void>
   logout: () => Promise<void>
   updateProfile: (input: ProfileInput) => Promise<void>
@@ -142,9 +142,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         const next = mockUser(email)
         sessionStorage.setItem(userKey, JSON.stringify(next))
         setUser(next)
-        return
+        return next
       }
-      setUser(await api.login({ email, password }))
+      const next = await api.login({ email, password })
+      setUser(next)
+      return next
     },
     async register(input) {
       if (exampleMode) {
@@ -561,6 +563,10 @@ export function useAppState() {
   const value = useContext(AppStateContext)
   if (!value) throw new Error('App state is missing')
   return value
+}
+
+export function runsShop(user: ApiUser | null) {
+  return user?.role === 'supplier' && user.supplierId !== null
 }
 
 export function isApiError(error: unknown): error is ApiError {
