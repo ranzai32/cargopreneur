@@ -7,7 +7,7 @@ import { OrderPallet } from '../components/OrderPallet'
 import { PageLayout } from '../components/PageLayout'
 import { Pallet } from '../components/Pallet'
 import { useAppState } from '../lib/app-state'
-import { cn, formatMoney, formatQuantity } from '../lib/format'
+import { cn, formatDay, formatMoney, formatQuantity } from '../lib/format'
 import { myOrderState, myOrderSteps, myOrderTotal, useMyOrders } from '../lib/my-orders'
 import type { MyOrderGroup, MyOrderState } from '../lib/my-orders'
 import type { ApiOrder } from '../types/catalog'
@@ -74,7 +74,7 @@ export function MyOrdersPage() {
 
 function GroupHeading({ id, count, children }: { id: string; count: number; children: string }) {
   return (
-    <h2 id={id} className="font-serif text-[28px] leading-tight font-semibold tracking-[-0.01em] sm:text-[32px]">
+    <h2 id={id} className="scroll-mt-20 font-serif text-[28px] leading-tight font-semibold tracking-[-0.01em] sm:text-[32px]">
       {children} <span className="font-sans text-xl font-normal tracking-normal text-muted tabular-nums">{count}</span>
     </h2>
   )
@@ -156,11 +156,12 @@ function FinishedRow({ order, state }: Item) {
     <Link to={`/orders/${order.id}`} className="group flex flex-col gap-x-8 gap-y-1 rounded-sm py-4 sm:flex-row sm:items-center sm:justify-between">
       <span className="min-w-0">
         <strong className="block font-serif text-[22px] leading-tight font-semibold break-words group-hover:text-accent-700">{order.product.name}</strong>
-        <span className="text-muted">{state.headline}. {state.detail}</span>
+        <span className="block text-muted">{state.headline}. {state.detail}</span>
+        <span className="block text-muted">Order started {formatDay(order.createdAt)}</span>
       </span>
       <span className="shrink-0 tabular-nums sm:text-right">
         {formatQuantity(order.yourQuantity ?? 0, order.product.unit)}
-        {total !== null && <strong className="ml-3 sm:ml-0 sm:block">{formatMoney(total)}</strong>}
+        <strong className="ml-3 sm:ml-0 sm:block">{total === null ? 'Not paid' : `${formatMoney(total)} paid`}</strong>
       </span>
     </Link>
   )

@@ -92,7 +92,10 @@ function MyOrders() {
         <Stat label="Active" value={active} />
         <Stat label="Waiting for you" value={needsYou(orders)} />
       </dl>
-      <Button to="/my-orders" className="mt-6">Go to my orders</Button>
+      <div className="mt-6 flex flex-wrap gap-3">
+        <Button to="/my-orders">Go to my orders</Button>
+        <Button to="/my-orders#finished-heading" variant="secondary">Order history</Button>
+      </div>
     </Card>
   )
 }

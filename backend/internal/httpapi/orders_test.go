@@ -401,6 +401,38 @@ func TestPayOrderRecordsSimulatedPayment(t *testing.T) {
 	}
 }
 
+func TestAmountPaidIsSentOnlyToItsBuyer(t *testing.T) {
+	orders := newMemOrders()
+	users := newFakeUsers()
+	router, tokens := orderRouterWith(orders, users, nil)
+	payer, payerCookie := signedIn(t, users, tokens, domain.RoleBusiness, "payer-amount@harbor.example")
+	partner, partnerCookie := signedIn(t, users, tokens, domain.RoleBusiness, "partner-amount@harbor.example")
+	paid := 123.45
+	id := uuid.New()
+	orders.seed(storedOrder{
+		id: id, productID: towelID, status: domain.OrderConfirmed, moq: 10, deadline: time.Date(2099, 3, 1, 0, 0, 0, 0, time.UTC),
+		createdAt: time.Date(2026, 11, 20, 15, 0, 0, 0, time.UTC),
+		parts: []participation{
+			{userID: payer.ID, quantity: 6, paymentStatus: domain.PaymentPaid, amountPaid: &paid},
+			{userID: partner.ID, quantity: 4},
+		},
+	})
+
+	for name, check := range map[string]struct {
+		cookie *http.Cookie
+		want   any
+	}{
+		"payer":   {payerCookie, paid},
+		"partner": {partnerCookie, nil},
+		"guest":   {nil, nil},
+	} {
+		order, _ := request(t, router, http.MethodGet, "/orders/"+id.String(), nil, check.cookie, http.StatusOK)
+		if order["yourAmountPaid"] != check.want {
+			t.Fatalf("%s sees %#v", name, order["yourAmountPaid"])
+		}
+	}
+}
+
 func TestOrderWritesRequireAuth(t *testing.T) {
 	router, _ := orderRouter(newMemOrders(), newFakeUsers())
 	request(t, router, http.MethodPost, "/orders", map[string]any{
@@ -460,7 +492,7 @@ func signedIn(t *testing.T, users *fakeUsers, tokens *auth.Tokens, role, email s
 
 func assertOrderShape(t *testing.T, order map[string]any) {
 	t.Helper()
-	want := []string{"allPaid", "coBuyers", "collectedQty", "createdAt", "deadline", "disputes", "id", "moq", "participantCount", "participants", "product", "status", "yourAutoReceived", "yourDeliveredAt", "yourDeliveryMethod", "yourDeliveryStatus", "yourPaidAt", "yourPaymentStatus", "yourQuantity", "yourReceiptStatus", "yourReceivedAt", "yourRefundedAmount", "yourShippedAt", "yourShippingAddress", "yourShippingFee"}
+	want := []string{"allPaid", "coBuyers", "collectedQty", "createdAt", "deadline", "disputes", "id", "moq", "participantCount", "participants", "product", "status", "yourAmountPaid", "yourAutoReceived", "yourDeliveredAt", "yourDeliveryMethod", "yourDeliveryStatus", "yourPaidAt", "yourPaymentStatus", "yourQuantity", "yourReceiptStatus", "yourReceivedAt", "yourRefundedAmount", "yourShippedAt", "yourShippingAddress", "yourShippingFee"}
 	if !sameStrings(mapKeys(order), want) {
 		t.Fatalf("order keys = %#v", mapKeys(order))
 	}
@@ -560,6 +592,7 @@ type participation struct {
 	quantity        int
 	paymentStatus   string
 	paidAt          *time.Time
+	amountPaid      *float64
 	shippingAddress string
 	deliveryMethod  string
 	shippingFee     float64
@@ -985,6 +1018,7 @@ func (m *memOrders) view(order *storedOrder, viewerID *uuid.UUID) (domain.Order,
 	var fee *float64
 	var address *string
 	var receipt *string
+	var amountPaid *float64
 	allPaid := len(order.parts) > 0
 	for _, part := range order.parts {
 		status := participationStatus(part)
@@ -1010,6 +1044,7 @@ func (m *memOrders) view(order *storedOrder, viewerID *uuid.UUID) (domain.Order,
 			yours = &quantity
 			statusCopy := status
 			payment = &statusCopy
+			amountPaid = part.amountPaid
 			deliveryCopy := shipped
 			delivery = &deliveryCopy
 			if part.deliveryMethod != "" {
@@ -1035,6 +1070,7 @@ func (m *memOrders) view(order *storedOrder, viewerID *uuid.UUID) (domain.Order,
 		ParticipantCount:    len(order.parts),
 		YourQuantity:        yours,
 		YourPaymentStatus:   payment,
+		YourAmountPaid:      amountPaid,
 		YourDeliveryStatus:  delivery,
 		YourDeliveryMethod:  method,
 		YourShippingFee:     fee,
