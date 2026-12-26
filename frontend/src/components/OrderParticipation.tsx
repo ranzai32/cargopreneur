@@ -1,35 +1,35 @@
 import { useState } from 'react'
-import { Card } from './Card'
+import { Button } from './Button'
+import { QuantityStepper } from './QuantityStepper'
+import { TierCosts } from './TierPrices'
 import { api, exampleMode } from '../lib/api'
 import { isApiError } from '../lib/app-state'
-import { formatQuantity } from '../lib/format'
+import { formatBusinesses, formatQuantity, pluralUnit, wholeNumber } from '../lib/format'
 import type { ApiOrder } from '../types/catalog'
 
-/** Shows the buyer's quantity in an open order and lets them change it. */
-export function QuantityEditor({ order, onChange }: { order: ApiOrder; onChange: (order: ApiOrder, message: string) => void }) {
+/**
+ * The buyer's quantity and what it costs. A change is saved with a button, not
+ * on each click: reaching the minimum confirms the order for everyone in it.
+ */
+export function QuantityEditor({ order, currentTier, onChange }: { order: ApiOrder; currentTier?: number; onChange: (order: ApiOrder, message: string) => void }) {
   const current = order.yourQuantity ?? 0
-  const [editing, setEditing] = useState(false)
   const [text, setText] = useState(String(current))
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const unit = order.product.unit
+  const next = wholeNumber(text)
+  const changed = text.trim() !== String(current)
+  const pool = order.collectedQty - current + (next ?? current)
 
   async function save() {
-    const trimmed = text.trim()
-    if (!/^\d+$/.test(trimmed) || Number(trimmed) < 1) {
+    if (next === null) {
       setError('Enter a quantity of at least 1')
-      return
-    }
-    const next = Number(trimmed)
-    if (next === current) {
-      setEditing(false)
       return
     }
     setPending(true)
     setError('')
     try {
       const updated = await api.changeQuantity(order.id, next)
-      setEditing(false)
       onChange(
         updated,
         order.status === 'open' && updated.status === 'confirmed'
@@ -43,94 +43,84 @@ export function QuantityEditor({ order, onChange }: { order: ApiOrder; onChange:
     }
   }
 
-  if (!editing) {
-    return (
-      <div className="mt-3">
-        <p className="text-ink-700">You joined with {formatQuantity(current, unit)}.</p>
-        {!exampleMode && (
-          <button
-            type="button"
-            className="mt-2 text-sm font-semibold text-accent-800"
-            onClick={() => {
-              setText(String(current))
-              setError('')
-              setEditing(true)
-            }}
-          >
-            Change quantity
-          </button>
-        )}
-      </div>
-    )
-  }
-
   return (
     <form
-      className="mt-3"
+      noValidate
       onSubmit={(event) => {
         event.preventDefault()
-        void save()
+        if (changed) void save()
       }}
     >
-      <label className="block text-sm font-semibold text-ink-900" htmlFor="change-qty">New quantity ({unit})</label>
-      <input
-        id="change-qty"
-        type="number"
-        min={1}
-        step={1}
-        inputMode="numeric"
-        autoFocus
-        value={text}
-        aria-invalid={Boolean(error)}
-        onChange={(event) => {
-          setText(event.target.value)
-          setError('')
-        }}
-        className={`mt-1.5 h-11 w-full rounded-md border px-3 ${error ? 'border-danger' : 'border-ink-300'}`}
-      />
-      {error && <p role="alert" className="mt-1 text-sm text-danger">{error}</p>}
-      <p className="mt-2 text-xs text-ink-600">
-        {order.status === 'confirmed'
-          ? 'The order is confirmed, so the total must stay at the supplier minimum or above. Changes stop once anyone pays.'
-          : 'You can change it while the order is open. Changes stop once anyone pays.'}
-      </p>
-      <div className="mt-3 flex gap-2">
-        <button type="submit" disabled={pending} className="h-10 rounded-md bg-accent-700 px-4 text-sm font-semibold text-white hover:bg-accent-800 disabled:opacity-60">
-          {pending ? 'Saving…' : 'Save'}
-        </button>
-        <button type="button" onClick={() => setEditing(false)} className="h-10 rounded-md px-3 text-sm font-semibold text-ink-800 hover:bg-ink-100">
-          Cancel
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-3.5">
+        <h2 className="font-serif text-2xl font-semibold">Your {pluralUnit(unit)}</h2>
+        {exampleMode ? (
+          <strong className="text-xl">{formatQuantity(current, unit)}</strong>
+        ) : (
+          <QuantityStepper id="change-qty" label="Change your quantity" unit={unit} value={text} error={error} disabled={pending} onChange={(value) => { setText(value); setError('') }} />
+        )}
       </div>
+      <div className="mt-4">
+        <TierCosts tiers={order.product.priceTiers} quantity={next} unit={unit} current={currentTier} />
+      </div>
+      {changed && (
+        <div className="mt-4 rounded-[10px] bg-brand-tint p-4">
+          {next !== null && order.status === 'open' && pool >= order.moq && (
+            <p className="mb-3 text-ink-soft">This reaches the minimum. The order is confirmed and closes to new businesses.</p>
+          )}
+          <div className="flex flex-wrap gap-3">
+            <Button type="submit" size="lg" disabled={pending}>{pending ? 'Saving…' : 'Save quantity'}</Button>
+            <Button size="lg" variant="ghost" disabled={pending} onClick={() => { setText(String(current)); setError('') }}>Cancel</Button>
+          </div>
+        </div>
+      )}
+      <p className="mt-3 text-muted">
+        {order.status === 'confirmed'
+          ? 'You can change this until someone pays, as long as the pool stays at its minimum. Delivery is added at checkout.'
+          : 'You can change this while the order is open. Delivery is added at checkout.'}
+      </p>
     </form>
   )
 }
 
-/** The other businesses in the same order, so buyers can coordinate. */
-export function OtherBuyers({ order }: { order: ApiOrder }) {
+/** Who is in the order. Names and emails are only sent to participants. */
+export function OrderBusinesses({ order, businessName }: { order: ApiOrder; businessName: string }) {
   const others = order.coBuyers ?? []
+  const unit = order.product.unit
+  if (!order.yourQuantity) {
+    return (
+      <section>
+        <h2 className="font-serif text-2xl font-semibold">Businesses in this order</h2>
+        <p className="mt-3 flex justify-between gap-3 border-y border-line py-3.5">
+          <strong>{formatBusinesses(order.participantCount)}</strong>
+          <span className="tabular-nums">{formatQuantity(order.collectedQty, unit)}</span>
+        </p>
+        <p className="mt-3 text-muted">Names and emails are shown only to businesses in the order. Delivery addresses stay private.</p>
+      </section>
+    )
+  }
   return (
-    <Card className="mt-8 p-5 sm:p-6">
-      <h2 className="font-serif text-2xl text-ink-950">Businesses in this order</h2>
-      <p className="mt-2 text-sm text-ink-700">
-        Everyone who joined sees each other's name and email, so you can coordinate. Delivery addresses stay private.
+    <section>
+      <h2 className="font-serif text-2xl font-semibold">Businesses in this order</h2>
+      <ul className="mt-3 border-t border-line">
+        <li className="flex justify-between gap-3 border-b border-line py-3.5">
+          <span className="min-w-0 break-words"><strong>{businessName || 'Your business'}</strong> (you)</span>
+          <span className="shrink-0 tabular-nums">{formatQuantity(order.yourQuantity, unit)}</span>
+        </li>
+        {others.map((buyer) => (
+          <li key={buyer.email} className="flex justify-between gap-3 border-b border-line py-3.5">
+            <span className="min-w-0 break-words">
+              <strong>{buyer.businessName || 'A business'}</strong>
+              {buyer.contactName && <span className="block text-muted">{buyer.contactName}</span>}
+              {buyer.email && <a href={`mailto:${buyer.email}`} className="block break-all font-semibold text-accent-700">{buyer.email}</a>}
+            </span>
+            <span className="shrink-0 tabular-nums">{formatQuantity(buyer.quantity, unit)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-muted">
+        {order.participantCount === 1 && (order.status === 'open' ? "You're the only business so far. " : "You're the only business in this order. ")}
+        Everyone who joins sees each other's name and email. Delivery addresses stay private.
       </p>
-      {others.length === 0 ? (
-        <p className="mt-3 text-sm text-ink-600">You're the only business in this order so far.</p>
-      ) : (
-        <ul className="mt-4 grid gap-2 sm:grid-cols-2">
-          {others.map((buyer) => (
-            <li key={buyer.email} className="rounded-md border border-ink-200 bg-white px-4 py-3">
-              <p className="font-semibold text-ink-950">{buyer.businessName || 'A business'}</p>
-              {buyer.contactName && <p className="text-sm text-ink-700">{buyer.contactName}</p>}
-              {buyer.email && (
-                <a href={`mailto:${buyer.email}`} className="mt-1 block break-all text-sm font-semibold text-accent-800">{buyer.email}</a>
-              )}
-              <p className="mt-1 text-xs text-ink-600">{formatQuantity(buyer.quantity, order.product.unit)} in this order</p>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
+    </section>
   )
 }

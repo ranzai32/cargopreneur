@@ -166,6 +166,12 @@ export type ApiOrder = {
   yourReceiptStatus: ReceiptStatus | null
   yourRefundedAmount?: number | null
   yourAutoReceived?: boolean | null
+  /** Your own delivery address and dates; other buyers' are never sent. */
+  yourShippingAddress?: string | null
+  yourPaidAt?: string | null
+  yourShippedAt?: string | null
+  yourDeliveredAt?: string | null
+  yourReceivedAt?: string | null
   allPaid: boolean
   participants: ApiParticipation[]
   /** Other businesses in the order; only sent to participants. */

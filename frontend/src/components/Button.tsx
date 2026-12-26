@@ -2,13 +2,15 @@ import { Link } from 'react-router-dom'
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { cn } from '../lib/format'
 
-type Variant = 'primary' | 'secondary' | 'ghost'
-type Size = 'sm' | 'md' | 'lg'
+type Variant = 'primary' | 'secondary' | 'outline' | 'onBrand' | 'ghost'
+type Size = 'sm' | 'md' | 'lg' | 'xl'
 
 const variantClass: Record<Variant, string> = {
   primary: 'bg-accent-700 text-white hover:bg-accent-800 active:bg-accent-900',
   secondary:
     'border border-ink-300 bg-white text-ink-900 hover:border-ink-400 hover:bg-ink-50',
+  outline: 'border border-accent-700 bg-white text-accent-700 hover:bg-accent-50',
+  onBrand: 'bg-white text-accent-700 hover:bg-accent-50',
   ghost: 'bg-transparent text-ink-800 hover:bg-ink-100',
 }
 
@@ -16,6 +18,7 @@ const sizeClass: Record<Size, string> = {
   sm: 'h-10 px-3 text-sm',
   md: 'h-11 px-4 text-sm',
   lg: 'h-12 px-5 text-base',
+  xl: 'min-h-13 px-5 py-3 text-lg font-bold',
 }
 
 type ButtonProps = {

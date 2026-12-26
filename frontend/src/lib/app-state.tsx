@@ -324,6 +324,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         yourDeliveryStatus: 'pending',
         yourDeliveryMethod: priced.id,
         yourShippingFee: priced.price,
+        yourShippingAddress: address,
+        yourPaidAt: new Date().toISOString(),
         yourReceiptStatus: 'pending',
         allPaid,
         participants,
@@ -520,6 +522,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         ...current,
         participants,
         yourReceiptStatus: 'received',
+        yourReceivedAt: new Date().toISOString(),
         status: completed ? 'completed' : current.status,
       }
       setOrders((items) => items.map((item) => (item.id === id ? updated : item)))
@@ -586,6 +589,7 @@ function advanceExampleDelivery(orders: ApiOrder[], participationId: string, nex
     status: completed ? 'completed' : order.status,
     participants,
     yourDeliveryStatus: yours ? next : order.yourDeliveryStatus,
+    ...(yours && { [next === 'shipped' ? 'yourShippedAt' : 'yourDeliveredAt']: new Date().toISOString() }),
   }
 }
 

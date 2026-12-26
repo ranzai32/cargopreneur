@@ -60,6 +60,49 @@ export function ReviewList({ reviews }: { reviews: ApiReview[] }) {
   )
 }
 
+/** The average and how many reviews gave each number of stars. */
+export function ReviewSummary({ rating, reviews }: { rating: number; reviews: ApiReview[] }) {
+  return (
+    <div>
+      <p className="flex items-baseline gap-2.5">
+        <span className="font-serif text-[56px] leading-none font-semibold">{rating.toFixed(1)}</span>
+        <span className="text-muted">out of 5, {reviews.length} {reviews.length === 1 ? 'review' : 'reviews'}</span>
+      </p>
+      <ul className="mt-5 grid gap-2 tabular-nums">
+        {[5, 4, 3, 2, 1].map((star) => {
+          const count = reviews.filter((review) => review.rating === star).length
+          return (
+            <li key={star} className="flex items-center gap-3">
+              <span className="w-14">{star === 1 ? '1 star' : `${star} stars`}</span>
+              <span aria-hidden="true" className="h-2 flex-1 overflow-hidden rounded bg-ink-100">
+                <span className="block h-2 bg-rating" style={{ width: `${reviews.length ? (count / reviews.length) * 100 : 0}%` }} />
+              </span>
+              <span className="w-5 text-right">{count}</span>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+/** Reviews as plain two-column text, for the product page. */
+export function ReviewColumns({ reviews }: { reviews: ApiReview[] }) {
+  return (
+    <ul className="grid gap-x-10 sm:grid-cols-2">
+      {reviews.map((review) => (
+        <li key={review.id} className="border-b border-line py-4">
+          <p className="flex items-center justify-between gap-3">
+            <strong className="min-w-0 break-words">{review.author}</strong>
+            <Stars value={review.rating} />
+          </p>
+          <p className="mt-1 break-words text-ink-soft">{review.body}</p>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export function ReviewForm({ onSubmit }: { onSubmit: (rating: number, body: string) => Promise<void> }) {
   const [rating, setRating] = useState(0)
   const [body, setBody] = useState('')

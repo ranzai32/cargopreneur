@@ -8,7 +8,7 @@ import { PageHeader } from '../components/PageHeader'
 import { PageLayout } from '../components/PageLayout'
 import { ProgressBar } from '../components/ProgressBar'
 import { isApiError, useAppState } from '../lib/app-state'
-import { formatDaysLeft, daysUntil, formatNumber } from '../lib/format'
+import { daysUntil, formatBusinesses, formatDaysLeft, formatNumber } from '../lib/format'
 import type { ApiOrder } from '../types/catalog'
 import type { PriceTier } from '../types'
 
@@ -86,7 +86,7 @@ export function OrdersPage() {
                   </div>
                   <h2 className="mt-3 font-serif text-2xl text-ink-950">{order.product.name}</h2>
                   <p className="mt-1 text-sm text-ink-700">
-                    {order.product.supplier.name} · {formatNumber(order.participantCount)} businesses
+                    {order.product.supplier.name} · {formatBusinesses(order.participantCount)}
                   </p>
                   <p className="mt-4 font-serif text-3xl tabular-nums text-ink-950">
                     {formatNumber(order.collectedQty)}

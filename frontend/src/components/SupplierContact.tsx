@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Card } from './Card'
 import { api, exampleMode } from '../lib/api'
 import type { ApiSupplier } from '../types/catalog'
 
@@ -25,15 +24,21 @@ export function SupplierContact({ supplierId, supplierName }: { supplierId: stri
   const phone = supplier?.contactPhone
 
   return (
-    <Card className="mt-8 p-5 sm:p-6">
-      <h2 className="font-serif text-2xl text-ink-950">Contact the supplier</h2>
-      <p className="mt-2 text-sm text-ink-700">
-        Questions about delivery or the goods? Write to{' '}
-        <Link to={`/suppliers/${supplierId}`} className="font-semibold text-accent-800">{supplierName}</Link> directly.
+    <section>
+      <h2 className="font-serif text-2xl font-semibold">Need help?</h2>
+      <p className="mt-1 text-ink-soft">
+        Ask <Link to={`/suppliers/${supplierId}`} className="font-semibold text-accent-700">{supplierName}</Link> about delivery or the goods.
         After delivery, you can also open a dispute on this page for an admin to decide.
       </p>
-      <ContactLines email={email} phone={phone} />
-    </Card>
+      {email || phone ? (
+        <p className="flex flex-wrap gap-x-7 font-semibold text-accent-700">
+          {email && <a href={`mailto:${email}`} className="py-2.5 break-all">{email}</a>}
+          {phone && <a href={`tel:${phone.replace(/[^+\d]/g, '')}`} className="py-2.5">{phone}</a>}
+        </p>
+      ) : (
+        <p className="mt-2 text-muted">This supplier has not added contact details yet.</p>
+      )}
+    </section>
   )
 }
 

@@ -19,10 +19,28 @@ export function formatQuantity(count: number, unit: string): string {
   return `${formatNumber(count)} ${count === 1 ? unit : pluralUnit(unit)}`
 }
 
-function pluralUnit(unit: string) {
+export function pluralUnit(unit: string) {
   if (unit.endsWith('s')) return unit
   if (/[sxz]$/.test(unit) || unit.endsWith('ch') || unit.endsWith('sh')) return `${unit}es`
   return `${unit}s`
+}
+
+export function formatBusinesses(count: number): string {
+  return `${formatNumber(count)} ${count === 1 ? 'business' : 'businesses'}`
+}
+
+/** A yyyy-mm-dd date as "Jan 9, 2027", without shifting it between time zones. */
+export function formatDay(isoDate: string): string {
+  const [year, month, day] = isoDate.slice(0, 10).split('-').map(Number)
+  if (!year || !month || !day) return ''
+  return new Date(year, month - 1, day).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+/** A typed positive whole number, or null if it isn't one. */
+export function wholeNumber(text: string): number | null {
+  const trimmed = text.trim()
+  if (!/^\d+$/.test(trimmed) || Number(trimmed) < 1) return null
+  return Number(trimmed)
 }
 
 export function daysUntil(isoDate: string, now = new Date()): number {
@@ -81,8 +99,10 @@ export function formatReceiptStatus(status: 'pending' | 'received' | null | unde
 
 export function formatDaysLeft(days: number): string {
   if (days <= 0) return 'Deadline passed'
-  if (days === 1) return '1 day left'
-  return `${days} days left`
+  // daysUntil counts today, so the deadline day itself is 1.
+  if (days === 1) return 'Last day'
+  if (days === 2) return '1 day left'
+  return `${days - 1} days left`
 }
 
 export function formatNotification(kind: NotificationKind, productName: string): string {
