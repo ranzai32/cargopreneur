@@ -67,6 +67,7 @@ export const api = {
     request<ApiOrder>(`/orders/${id}/pay`, { method: 'POST', body }),
   receiveOrder: (id: string) => request<ApiOrder>(`/orders/${id}/receive`, { method: 'POST' }),
   addresses: (q: string) => request<{ items: string[] }>(`/addresses?q=${encodeURIComponent(q)}`),
+  regions: (q: string) => request<{ items: string[] }>(`/regions?q=${encodeURIComponent(q)}`),
   savedAddresses: () => request<SavedAddress[]>('/me/addresses'),
   createAddress: (body: { label: string; line: string }) =>
     request<SavedAddress>('/me/addresses', { method: 'POST', body }),
