@@ -1,18 +1,23 @@
 import { useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { Container } from '../components/Container'
+import { InviteButton } from '../components/InviteButton'
+import { OrderBusinesses, QuantityEditor } from '../components/OrderParticipation'
 import { PageLayout } from '../components/PageLayout'
-import { ProgressBar } from '../components/ProgressBar'
+import { PoolGrid } from '../components/PoolGrid'
+import { QuantityStepper } from '../components/QuantityStepper'
+import { SupplierContact } from '../components/SupplierContact'
+import { TierCosts, savingPercent } from '../components/TierPrices'
 import { StatusBadge } from './OrdersPage'
 import { fieldErrorsOf, isApiError, useAppState } from '../lib/app-state'
-import { quoteQuantity } from '../lib/pricing'
-import { daysUntil, disputeCategories, formatDaysLeft, formatDeliveryStatus, formatMoney, formatNumber, formatQuantity, formatReceiptStatus } from '../lib/format'
+import { deliveryChoice } from '../lib/delivery'
+import { resolveTier } from '../lib/pricing'
+import { cn, daysUntil, disputeCategories, formatDay, formatDaysLeft, formatDeliveryStatus, formatMoney, formatQuantity, formatReceiptStatus, pluralUnit, wholeNumber } from '../lib/format'
 import { mediaUrl } from '../lib/media'
 import { DisputeReply, DisputeStatusBadge, DisputeThread, PhotoPicker } from '../components/Disputes'
-import { SupplierContact } from '../components/SupplierContact'
-import { OtherBuyers, QuantityEditor } from '../components/OrderParticipation'
 import { api } from '../lib/api'
 import type { ApiOrder, DisputeCategory } from '../types/catalog'
 
@@ -49,21 +54,11 @@ export function OrderPage() {
     return (
       <PageLayout>
         <Container className="py-section">
-          <p role="alert" className="text-danger">{error || 'Loading the order…'}</p>
+          <p role={error ? 'alert' : 'status'} className={error ? 'text-danger' : 'text-ink-soft'}>{error || 'Loading the order…'}</p>
         </Container>
       </PageLayout>
     )
   }
-
-  const tiers = order.product.priceTiers.map((tier) => ({ minQty: tier.minQty, price: tier.unitPrice }))
-  const quote = quoteQuantity({
-    collectedQty: order.collectedQty,
-    yourQty: wholeNumber(quantityText) ?? 0,
-    minimumQty: order.moq,
-    retailPrice: order.product.retailPrice,
-    tiers,
-  })
-  const open = order.status === 'open' && daysUntil(order.deadline.slice(0, 10)) > 0
 
   async function handleReceive() {
     setPending(true)
@@ -81,7 +76,7 @@ export function OrderPage() {
 
   async function handleJoin() {
     const quantity = wholeNumber(quantityText)
-    if (quantity === null || quantity < 1) {
+    if (quantity === null) {
       setQuantityError('Enter a quantity of at least 1')
       return
     }
@@ -100,7 +95,11 @@ export function OrderPage() {
     }
   }
 
-  const joined = Boolean(order.yourQuantity)
+  const { product } = order
+  const unit = product.unit
+  const mine = order.yourQuantity ?? 0
+  const open = order.status === 'open' && daysUntil(order.deadline.slice(0, 10)) > 0
+  const joined = mine > 0
   const paid = order.yourPaymentStatus === 'paid'
   const canPay = joined && order.status === 'confirmed' && !paid
   const delivered = order.yourDeliveryStatus === 'delivered'
@@ -108,140 +107,130 @@ export function OrderPage() {
   // The supplier has to mark your own shipment delivered first; the API enforces the same.
   const canDispute = joined && delivered && (order.status === 'paid' || order.status === 'completed')
   const awaitingDelivery = paid && !delivered && order.status !== 'cancelled'
-  const steps = orderSteps({ joined, open, canPay, paid, delivered, received, closed: !open && !joined })
+  const currentTier = resolveTier(order.collectedQty, product.priceTiers.map((tier) => ({ minQty: tier.minQty, price: tier.unitPrice })))
+  const summary = poolSummary(order, { open, joined, paid, delivered, received, price: currentTier?.price ?? null })
+  const steps = orderSteps(order, { open, joined, paid, delivered, received })
+  const deadlineDay = formatDay(order.deadline)
 
   return (
     <PageLayout>
-      <Container className="py-section">
-        <Link to="/orders" className="text-sm font-semibold text-accent-800">Back to orders</Link>
-        <ol className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {steps.map((step, index) => (
-            <li key={step.title} className={`rounded-xl border px-4 py-3 ${step.tone}`}>
-              <p className="text-xs font-semibold uppercase tracking-wide text-ink-600">Step {index + 1}</p>
-              <p className="mt-1 font-semibold text-ink-950">{step.title}</p>
-              <p className="mt-1 text-sm text-ink-700">{step.detail}</p>
-            </li>
-          ))}
-        </ol>
-        <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge status={order.status} />
-              <span className="text-sm text-ink-700">{formatDaysLeft(daysUntil(order.deadline.slice(0, 10)))}</span>
-            </div>
-            {order.product.imageUrl && (
-              <img src={mediaUrl(order.product.imageUrl)} alt="" className="mt-4 aspect-[4/3] max-w-sm rounded-xl object-cover" />
-            )}
-            <h1 className="mt-3 font-serif text-4xl leading-tight text-ink-950">{order.product.name}</h1>
-            <p className="mt-3 text-ink-700">
-              <Link to={`/catalog/${order.product.id}`} className="font-semibold text-accent-800">{order.product.supplier.name}</Link>
-              {' · '}{order.product.supplier.region}
+      <Container className="pt-5 pb-18 text-ink">
+        <Link to="/orders" className="inline-block py-2.5 text-base font-semibold text-accent-700">Back to orders</Link>
+
+        <div className="mt-2 flex flex-wrap items-center gap-5">
+          {product.imageUrl && <img src={mediaUrl(product.imageUrl)} alt="" className="h-23 w-29 rounded-xl object-cover" />}
+          <div className="min-w-0 flex-[1_1_16rem]">
+            <h1 className="font-serif text-3xl leading-[1.15] font-semibold tracking-tight break-words sm:text-[38px]">
+              <Link to={`/catalog/${product.id}`} className="hover:underline">{product.name}</Link>
+            </h1>
+            <p className="text-ink-soft">
+              <Link to={`/suppliers/${product.supplier.id}`} className="font-bold hover:underline">{product.supplier.name}</Link>, {product.supplier.region}
             </p>
-            <p className="mt-4 text-ink-800">
-              {formatNumber(order.participantCount)} businesses have added {formatQuantity(order.collectedQty, order.product.unit)}. The minimum is {formatQuantity(order.moq, order.product.unit)}.
-            </p>
-            <Card className="mt-6 p-5">
-              <ProgressBar current={order.collectedQty} target={order.moq} tiers={tiers} unit={order.product.unit} showScaleNote />
-            </Card>
           </div>
-          <Card className="h-fit p-5 sm:p-6">
-            {canPay ? (
+          <div className="sm:text-right">
+            {open ? (
               <>
-                <h2 className="font-serif text-2xl text-ink-950">Ready to check out</h2>
-                <QuantityEditor order={order} onChange={(updated, note) => { setOrder(updated); setMessage(note) }} />
-                <p className="mt-3 text-ink-700">Address, delivery, and payment are on their own screen.</p>
-                <Button className="mt-4 w-full" to={`/orders/${order.id}/checkout`}>Continue to checkout</Button>
-              </>
-            ) : paid ? (
-              <>
-                <h2 className="font-serif text-2xl text-ink-950">Delivery</h2>
-                <p className="mt-3 text-ink-700">You joined with {formatQuantity(order.yourQuantity ?? 0, order.product.unit)}. Payment is recorded.</p>
-                <p className="mt-3 text-ink-800">Supplier: {formatDeliveryStatus(order.yourDeliveryStatus)}. You: {formatReceiptStatus(order.yourReceiptStatus)}.</p>
-                {delivered && !received && (
-                  <>
-                    <p className="mt-3 text-sm text-ink-700">The supplier marked this order delivered. Confirm receipt when the goods are with you. The order stays open until both sides have confirmed.</p>
-                    <Button className="mt-4 w-full" disabled={pending} onClick={() => void handleReceive()}>
-                      {pending ? 'Confirming…' : 'Order received'}
-                    </Button>
-                  </>
-                )}
-                {!delivered && (
-                  <p className="mt-3 text-sm text-ink-700">Order received opens after the supplier marks the order delivered.</p>
-                )}
-                {delivered && !received && (
-                  <p className="mt-2 text-xs text-ink-600">Something wrong? Open a dispute below instead. If you neither confirm nor dispute within 7 days of delivery, receipt is confirmed for you.</p>
-                )}
-                {received && (
-                  <p className="mt-3 text-sm text-ink-800">
-                    {order.yourAutoReceived
-                      ? 'Receipt was confirmed automatically 7 days after delivery.'
-                      : 'You confirmed receipt.'}
-                    {' '}The order is complete when every participant has done the same and no dispute is open.
-                  </p>
-                )}
-                {(order.yourRefundedAmount ?? 0) > 0 && (
-                  <p className="mt-3 rounded-md bg-success-soft px-3 py-2 text-sm font-semibold text-success">
-                    Refunded to you: {formatMoney(order.yourRefundedAmount ?? 0)}
-                  </p>
-                )}
-              </>
-            ) : joined && open ? (
-              <>
-                <h2 className="font-serif text-2xl text-ink-950">Waiting for the pool</h2>
-                <QuantityEditor order={order} onChange={(updated, note) => { setOrder(updated); setMessage(note) }} />
-                <p className="mt-3 text-sm text-ink-700">The address field stays closed until the collected quantity reaches the minimum. OpenStreetMap suggestions appear on that step, not while the order is still open.</p>
-              </>
-            ) : open ? (
-              <>
-                <h2 className="font-serif text-2xl text-ink-950">Add your quantity</h2>
-                <div className="mt-4">
-                  {!user ? (
-                    <Button onClick={() => navigate('/login', { state: { from: `/orders/${order.id}` } })}>Log in to join</Button>
-                  ) : (
-                    <>
-                      <label className="block text-sm font-semibold text-ink-900" htmlFor="join-qty">Quantity</label>
-                      <input
-                        id="join-qty"
-                        type="number"
-                        min={1}
-                        step={1}
-                        inputMode="numeric"
-                        value={quantityText}
-                        aria-invalid={Boolean(quantityError)}
-                        aria-describedby={quantityError ? 'join-qty-error' : undefined}
-                        onChange={(event) => {
-                          setQuantityText(event.target.value)
-                          setQuantityError('')
-                        }}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter') void handleJoin()
-                        }}
-                        className={`mt-1.5 h-11 w-full rounded-md border px-3 ${quantityError ? 'border-danger' : 'border-ink-300'}`}
-                      />
-                      {quantityError && <p id="join-qty-error" className="mt-1 text-sm text-danger">{quantityError}</p>}
-                      <p className="mt-3 text-sm text-ink-700">
-                        {quote.unitPrice === null
-                          ? `${formatQuantity(quote.shortfallToMinimum, order.product.unit)} still needed before anyone pays.`
-                          : `${formatMoney(quote.unitPrice)} per ${order.product.unit}. Estimated savings ${formatMoney(quote.savings ?? 0)} versus retail.`}
-                      </p>
-                      <Button className="mt-4 w-full" disabled={pending} onClick={handleJoin}>
-                        {pending ? 'Joining…' : 'Join this order'}
-                      </Button>
-                    </>
-                  )}
-                </div>
+                <p className="text-[22px] leading-tight font-bold">{formatDaysLeft(daysUntil(order.deadline.slice(0, 10)))}</p>
+                <p className="text-muted">Closes {deadlineDay}</p>
               </>
             ) : (
               <>
-                <h2 className="font-serif text-2xl text-ink-950">This order is closed</h2>
-                <p className="mt-3 text-ink-700">{closedCopy(order.status)}</p>
+                <StatusBadge status={order.status} />
+                <p className="mt-1 text-muted">Deadline {deadlineDay}</p>
               </>
             )}
-            {message && <p role="status" className="mt-3 text-sm text-ink-800">{message}</p>}
-          </Card>
+          </div>
         </div>
-        {order.yourQuantity ? <SupplierContact supplierId={order.product.supplier.id} supplierName={order.product.supplier.name} /> : null}
-        {order.yourQuantity ? <OtherBuyers order={order} /> : null}
+
+        <section className="on-brand mt-7 grid items-center gap-8 rounded-[20px] bg-accent-700 p-5 text-white sm:p-9 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] lg:gap-14">
+          <div>
+            <h2 className="font-serif text-3xl leading-[1.12] font-semibold tracking-tight text-balance sm:text-[40px]">{summary.headline}</h2>
+            <p className="mt-3 text-lg text-on-brand-soft">{summary.detail}</p>
+            <div className="mt-6">
+              {canPay ? (
+                <Button size="xl" variant="onBrand" to={`/orders/${order.id}/checkout`}>Continue to checkout</Button>
+              ) : open ? (
+                <InviteButton path={`/orders/${order.id}`} />
+              ) : !joined ? (
+                <Button size="xl" variant="onBrand" to={`/orders/new?product=${product.id}`}>Start a new order</Button>
+              ) : null}
+            </div>
+          </div>
+          <PoolGrid mine={mine} others={Math.max(0, order.collectedQty - mine)} minimum={order.moq} tiers={product.priceTiers} unit={unit} prices />
+        </section>
+
+        <ol aria-label="Order progress" className="mt-8 grid grid-cols-2 gap-x-6 gap-y-5 lg:grid-cols-4">
+          {steps.map((step) => (
+            <li key={step.name} aria-current={step.current ? 'step' : undefined} className={cn('border-t-4 pt-3', step.on ? 'border-accent-700' : 'border-ink-200')}>
+              <p className={cn('text-lg font-bold', step.on && 'text-accent-700')}>{step.name}</p>
+              <p className="text-muted">{step.note}</p>
+            </li>
+          ))}
+        </ol>
+
+        {message && <p role="status" className="mt-6 rounded-[10px] bg-brand-tint px-4 py-3 text-accent-800">{message}</p>}
+
+        <div className="mt-11 grid items-start gap-8 lg:grid-cols-2 lg:gap-14">
+          {paid ? (
+            <Panel title="Your delivery">
+              <dl className="mt-4">
+                <Row label="Quantity">{formatQuantity(mine, unit)}</Row>
+                {order.yourDeliveryMethod && <Row label="Method">{deliveryChoice(order.yourDeliveryMethod, mine)?.name ?? order.yourDeliveryMethod}</Row>}
+                {order.yourShippingFee !== null && <Row label="Delivery fee">{order.yourShippingFee === 0 ? 'Free' : formatMoney(order.yourShippingFee)}</Row>}
+                <Row label="Supplier">{formatDeliveryStatus(order.yourDeliveryStatus)}</Row>
+                <Row label="Your receipt">{formatReceiptStatus(order.yourReceiptStatus)}</Row>
+                {(order.yourRefundedAmount ?? 0) > 0 && <Row label="Refunded to you">{formatMoney(order.yourRefundedAmount ?? 0)}</Row>}
+              </dl>
+              {!delivered && <p className="mt-3 text-muted">You can confirm receipt after the supplier marks the order delivered.</p>}
+              {delivered && !received && (
+                <>
+                  <p className="mt-3 text-ink-soft">Confirm receipt when the goods are with you. Something wrong? Open a dispute below instead. If you do neither within 7 days of delivery, receipt is confirmed for you.</p>
+                  <Button size="xl" className="mt-4 w-full" disabled={pending} onClick={() => void handleReceive()}>
+                    {pending ? 'Confirming…' : 'Order received'}
+                  </Button>
+                </>
+              )}
+              {received && (
+                <p className="mt-3 text-ink-soft">
+                  {order.yourAutoReceived ? 'Receipt was confirmed automatically 7 days after delivery.' : 'You confirmed receipt.'}
+                  {order.status !== 'completed' && ' The order is complete when every participant has done the same and no dispute is open.'}
+                </p>
+              )}
+            </Panel>
+          ) : joined && (open || canPay) ? (
+            <Panel>
+              <QuantityEditor key={mine} order={order} currentTier={currentTier?.minQty} onChange={(updated, note) => { setOrder(updated); setMessage(note) }} />
+            </Panel>
+          ) : open ? (
+            <Panel>
+              <div className="flex flex-wrap items-center justify-between gap-3.5">
+                <h2 className="font-serif text-2xl font-semibold">Add your {pluralUnit(unit)}</h2>
+                <QuantityStepper id="join-qty" label="Your quantity" unit={unit} value={quantityText} error={quantityError} onChange={(value) => { setQuantityText(value); setQuantityError('') }} />
+              </div>
+              <div className="mt-4">
+                <TierCosts tiers={product.priceTiers} quantity={wholeNumber(quantityText)} unit={unit} />
+              </div>
+              <p className="mt-3 text-muted">Nothing is charged until the pool reaches its minimum and you check out. Delivery is added at checkout.</p>
+              {user ? (
+                <Button size="xl" className="mt-5 w-full" disabled={pending} onClick={() => void handleJoin()}>{pending ? 'Joining…' : 'Join this order'}</Button>
+              ) : (
+                <Button size="xl" className="mt-5 w-full" onClick={() => navigate('/login', { state: { from: `/orders/${order.id}` } })}>Log in to join</Button>
+              )}
+            </Panel>
+          ) : (
+            <AboutProduct order={order} price={currentTier?.price ?? null} />
+          )}
+
+          <div className="grid min-w-0 gap-8">
+            <OrderBusinesses order={order} businessName={user?.businessName ?? ''} />
+            {joined ? (
+              <SupplierContact supplierId={product.supplier.id} supplierName={product.supplier.name} />
+            ) : open ? (
+              <AboutProduct order={order} price={currentTier?.price ?? null} plain />
+            ) : null}
+          </div>
+        </div>
+
         {(canDispute || awaitingDelivery || (order.disputes ?? []).length > 0) && (
           <BuyerDisputes order={order} canDispute={canDispute} onChange={setOrder} />
         )}
@@ -250,45 +239,98 @@ export function OrderPage() {
   )
 }
 
-function orderSteps(input: {
-  joined: boolean
-  open: boolean
-  canPay: boolean
-  paid: boolean
-  delivered: boolean
-  received: boolean
-  closed: boolean
-}) {
-  const quantity = input.joined ? 'done' : input.open ? 'current' : 'muted'
-  const address = input.paid || input.canPay ? (input.paid ? 'done' : 'current') : 'muted'
-  const payment = input.paid ? 'done' : input.canPay ? 'current' : 'muted'
-  const delivery = input.received ? 'done' : input.paid ? 'current' : 'muted'
-  const deliveryDetail = input.received
-    ? 'Both sides confirmed.'
-    : input.delivered
-      ? 'Confirm that you received it.'
-      : input.paid
-        ? 'Waiting for the supplier to mark it delivered.'
-        : 'Both sides confirm this at the end.'
-  return [
-    { title: 'Quantity', detail: input.joined ? 'Your quantity is in the pool.' : input.closed ? 'Joining is closed.' : 'Add only what you need.', tone: stepTone(quantity) },
-    { title: 'Checkout', detail: input.canPay ? 'Address and delivery are on the checkout screen.' : input.paid ? 'Payment recorded.' : 'Opens after the minimum is reached.', tone: stepTone(address) },
-    { title: 'Payment', detail: input.paid ? 'Simulated payment recorded.' : 'No card is charged.', tone: stepTone(payment) },
-    { title: 'Delivery', detail: deliveryDetail, tone: stepTone(delivery) },
+function Panel({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <section className="min-w-0 rounded-2xl bg-white p-5 sm:p-7">
+      {title && <h2 className="font-serif text-2xl font-semibold">{title}</h2>}
+      {children}
+    </section>
+  )
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex justify-between gap-3 border-t border-ink-100 py-2.5">
+      <dt>{label}</dt>
+      <dd className="text-right font-bold tabular-nums">{children}</dd>
+    </div>
+  )
+}
+
+/** What the pool is buying, for visitors who are not in the order. */
+function AboutProduct({ order, price, plain = false }: { order: ApiOrder; price: number | null; plain?: boolean }) {
+  const { product } = order
+  const saving = price === null ? null : savingPercent(price, product.retailPrice)
+  const body = (
+    <>
+      {product.description && <p className="mt-2 text-ink-soft">{product.description}</p>}
+      <dl className="mt-4">
+        <Row label="Category">{product.category}</Row>
+        <Row label="Retail price">{formatMoney(product.retailPrice)} per {product.unit}</Row>
+        {price !== null && <Row label="Price in this pool">{formatMoney(price)} per {product.unit}{saving !== null && `, ${saving}% less`}</Row>}
+        {product.reviewCount > 0 && <Row label="Rating">{product.rating.toFixed(1)} from {product.reviewCount} {product.reviewCount === 1 ? 'review' : 'reviews'}</Row>}
+      </dl>
+      <Link to={`/catalog/${product.id}`} className="inline-block py-2.5 font-semibold text-accent-700">See the product</Link>
+    </>
+  )
+  if (!plain) return <Panel title="About this product">{body}</Panel>
+  return (
+    <section>
+      <h2 className="font-serif text-2xl font-semibold">About this product</h2>
+      {body}
+    </section>
+  )
+}
+
+type OrderView = { open: boolean; joined: boolean; paid: boolean; delivered: boolean; received: boolean }
+
+/** The headline on the dark panel. Joining closes as soon as the minimum is reached. */
+function poolSummary(order: ApiOrder, view: OrderView & { price: number | null }): { headline: string; detail: string } {
+  const unit = order.product.unit
+  const collected = formatQuantity(order.collectedQty, unit)
+  const each = view.price === null ? '' : ` at ${formatMoney(view.price)} each`
+  const areIn = order.collectedQty === 1 ? 'is in' : 'are in'
+  if (view.open) {
+    return {
+      headline: `${formatQuantity(Math.max(0, order.moq - order.collectedQty), unit)} to go before checkout opens`,
+      detail: `${order.collectedQty} of ${formatQuantity(order.moq, unit)} ${areIn}. ${view.joined ? 'Invite a business that could use the rest.' : 'Add your quantity below, or share the link with another business.'}`,
+    }
+  }
+  if (order.status === 'cancelled' || order.status === 'open') {
+    return order.collectedQty >= order.moq
+      ? { headline: 'This order was cancelled', detail: 'It will not be delivered.' }
+      : { headline: 'This order is closed', detail: `It closed with ${order.collectedQty} of ${formatQuantity(order.moq, unit)}. Nobody has to buy.` }
+  }
+  if (order.status === 'completed') return { headline: 'This order is complete', detail: `${collected} were bought together${each}, and every delivery is finished.` }
+  if (!view.joined) {
+    return { headline: 'The minimum is reached', detail: `${collected} ${areIn}${each}. Joining is closed, but you can start a new order for the same product.` }
+  }
+  if (!view.paid) return { headline: 'The minimum is reached', detail: `${collected} ${areIn}${each}. Joining is closed and checkout is open.` }
+  if (view.received) return { headline: 'You received your order', detail: 'The order is complete when every business has confirmed.' }
+  if (view.delivered) return { headline: 'Your order was delivered', detail: 'Check the goods, then confirm that you received them.' }
+  if (order.yourDeliveryStatus === 'shipped') return { headline: 'Your order is on its way', detail: 'The supplier will mark it delivered when it arrives.' }
+  return order.allPaid
+    ? { headline: 'Everyone has paid', detail: `${collected}${each}. The supplier can ship now.` }
+    : { headline: 'Your payment is recorded', detail: 'The supplier ships after every business in the order has paid.' }
+}
+
+function orderSteps(order: ApiOrder, view: OrderView) {
+  const { open, joined, paid, delivered, received } = view
+  const unit = order.product.unit
+  const confirmed = joined && order.status !== 'open' && order.status !== 'cancelled'
+  const reached = received ? 4 : paid ? 3 : confirmed ? 1 : joined || open ? 0 : -1
+  const notes = [
+    joined ? `Your ${pluralUnit(unit)} are in the pool` : open ? 'Add only what you need' : 'Joining is closed',
+    paid ? 'Address and delivery chosen' : confirmed ? 'Ready for your address' : order.status === 'open' ? `Opens at ${formatQuantity(order.moq, unit)}` : 'For businesses in the order',
+    paid ? 'Simulated payment recorded' : 'No card is charged',
+    received ? 'You confirmed receipt' : delivered ? 'Confirm that you received it' : paid ? 'Waiting for the supplier' : 'You and the supplier both confirm',
   ]
-}
-
-function stepTone(state: 'done' | 'current' | 'muted') {
-  if (state === 'done') return 'border-accent-300 bg-success-soft'
-  if (state === 'current') return 'border-accent-700 bg-white'
-  return 'border-ink-200 bg-ink-50'
-}
-
-function closedCopy(status: ApiOrder['status']) {
-  if (status === 'completed') return 'Every delivery on this order is finished.'
-  if (status === 'paid') return 'Everyone has paid. The supplier is shipping.'
-  if (status === 'confirmed') return 'The minimum was reached. Participants can pay from their own accounts.'
-  return 'The deadline passed before the minimum. Nobody has to buy.'
+  return ['Quantity', 'Checkout', 'Payment', 'Delivery'].map((name, index) => ({
+    name,
+    note: notes[index],
+    on: index <= reached,
+    current: index === reached,
+  }))
 }
 
 function BuyerDisputes({ order, canDispute, onChange }: { order: ApiOrder; canDispute: boolean; onChange: (order: ApiOrder) => void }) {
@@ -416,11 +458,4 @@ function BuyerDisputes({ order, canDispute, onChange }: { order: ApiOrder; canDi
       )}
     </Card>
   )
-}
-
-/** A positive whole number typed into a field, or null if it isn't one. */
-function wholeNumber(text: string): number | null {
-  const trimmed = text.trim()
-  if (!/^\d+$/.test(trimmed)) return null
-  return Number(trimmed)
 }

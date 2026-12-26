@@ -34,6 +34,20 @@
   --color-danger: #9f1239;
   --color-danger-soft: #fde8ec;
 
+  /* Redesigned product, create and order pages. */
+  --color-ink: #1b2420;
+  --color-ink-soft: #3d4742;
+  --color-muted: #56605b;
+  --color-brand-tint: #e3f3ec;
+  --color-on-brand-soft: #d3e8e1;
+  --color-brand-line: #3a726b;
+  --color-line: #d9d3c5;
+  --color-control-line: #8c948f;
+  --color-pool-mine: #ffc15e;
+  --color-pool-others: #8fd3c4;
+  --color-pool-empty: #4e827b;
+  --color-rating: #d97706;
+
   --radius-sm: 0.25rem;
   --radius-md: 0.5rem;
   --radius-lg: 0.75rem;
@@ -73,6 +87,10 @@
     color: var(--color-accent-900);
   }
 
+  .on-brand :focus-visible {
+    outline-color: #fff;
+  }
+
   input[type='range'] {
     accent-color: var(--color-accent-700);
   }
@@ -93,6 +111,17 @@
 
 .skip-link:focus {
   transform: none;
+}
+
+/* The quantity stepper has its own minus and plus buttons. */
+.no-spin {
+  appearance: textfield;
+}
+
+.no-spin::-webkit-inner-spin-button,
+.no-spin::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
 }
 
 .progress-fill {
