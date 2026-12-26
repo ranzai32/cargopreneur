@@ -116,7 +116,7 @@ export function OrderPage() {
   return (
     <PageLayout>
       <Container className="pt-5 pb-18 text-ink">
-        <Link to="/orders" className="inline-block py-2.5 text-base font-semibold text-accent-700">Back to orders</Link>
+        <Link to={joined ? '/my-orders' : '/orders'} className="inline-block py-2.5 text-base font-semibold text-accent-700">{joined ? 'My orders' : 'Open orders'}</Link>
 
         <div className="mt-2 flex flex-wrap items-center gap-5">
           {product.imageUrl && <img src={mediaUrl(product.imageUrl)} alt="" className="h-23 w-29 rounded-xl object-cover" />}

@@ -11,6 +11,7 @@ import { CheckoutPage } from './pages/CheckoutPage'
 import { CreateOrderPage } from './pages/CreateOrderPage'
 import { LandingPage } from './pages/LandingPage'
 import { LoginPage } from './pages/LoginPage'
+import { MyOrdersPage } from './pages/MyOrdersPage'
 import { OrderPage } from './pages/OrderPage'
 import { OrdersPage } from './pages/OrdersPage'
 import { PaymentProcessingPage } from './pages/PaymentProcessingPage'
@@ -57,6 +58,7 @@ export function App() {
           <Route path="/supplier/orders" element={<SupplierOrdersPage />} />
           <Route path="/supplier/disputes" element={<SupplierDisputesPage />} />
           <Route path="/supplier/profile" element={<SupplierProfilePage />} />
+          <Route path="/my-orders" element={<MyOrdersPage />} />
           <Route path="/orders" element={<OrdersPage />} />
           <Route path="/orders/new" element={<CreateOrderPage />} />
           <Route path="/orders/:orderId/checkout" element={<CheckoutPage />} />

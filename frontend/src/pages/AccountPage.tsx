@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { Container } from '../components/Container'
@@ -10,39 +10,32 @@ import { RegionField } from '../components/RegionField'
 import { TextField } from '../components/TextField'
 import type { ProfileInput } from '../lib/api'
 import { fieldErrorsOf, isApiError, useAppState } from '../lib/app-state'
-import { formatDeliveryStatus, formatNumber, formatQuantity, formatReceiptStatus } from '../lib/format'
-import type { ApiOrder, ApiUser } from '../types/catalog'
-import { StatusBadge } from './OrdersPage'
+import { formatNumber } from '../lib/format'
+import { myOrderState, needsYou, useMyOrders } from '../lib/my-orders'
+import type { ApiUser } from '../types/catalog'
 
 export function AccountPage() {
-  const { user, ready, logout, loadOrders } = useAppState()
+  const { user, ready, logout } = useAppState()
+  const { orders: myOrders } = useMyOrders()
   const navigate = useNavigate()
-  const [orders, setOrders] = useState<ApiOrder[]>([])
   const [editing, setEditing] = useState(false)
 
   useEffect(() => {
     document.title = 'My account · CargoPrener'
   }, [])
 
-  useEffect(() => {
-    if (!user) return
-    loadOrders('all')
-      .then((items) => setOrders(items.filter((item) => item.yourQuantity)))
-      .catch(() => setOrders([]))
-  }, [loadOrders, user])
-
   async function handleLogout() {
     await logout()
     navigate('/')
   }
 
-  const active = orders.filter((item) => item.status === 'open' || item.status === 'confirmed').length
-  const awaitingPayment = orders.filter((item) => item.status === 'confirmed' && item.yourPaymentStatus !== 'paid').length
+  const orders = myOrders ?? []
+  const active = orders.filter((item) => myOrderState(item).group !== 'finished').length
 
   return (
     <PageLayout>
       <Container className="py-section">
-        <PageHeader title="My account" lede="Your business profile and the group orders you are part of." />
+        <PageHeader title="My account" lede="Your business profile." />
         {!ready && <p className="mt-8 text-ink-700">Loading…</p>}
         {ready && !user && (
           <Card className="mt-8 max-w-xl p-6">
@@ -81,36 +74,14 @@ export function AccountPage() {
                 </>
               )}
             </Card>
-            <Card id="orders" className="p-6">
-              <h2 className="font-serif text-2xl text-ink-950">Your orders</h2>
+            <Card className="self-start p-6">
+              <h2 className="font-serif text-2xl text-ink-950">My orders</h2>
               <dl className="mt-4 grid grid-cols-3 gap-3">
                 <Stat label="Joined" value={orders.length} />
                 <Stat label="Active" value={active} />
-                <Stat label="To pay" value={awaitingPayment} />
+                <Stat label="Waiting for you" value={needsYou(orders)} />
               </dl>
-              {orders.length === 0 ? (
-                <p className="mt-6 text-sm text-ink-700">
-                  You have not joined any orders yet. <Link to="/orders" className="font-semibold text-accent-800">Browse open orders</Link>
-                </p>
-              ) : (
-                <ul className="mt-6 divide-y divide-ink-200">
-                  {orders.map((order) => (
-                    <li key={order.id}>
-                      <Link to={`/orders/${order.id}`} className="flex items-center justify-between gap-3 py-3 hover:text-accent-800">
-                        <span className="min-w-0">
-                          <span className="block truncate font-semibold text-ink-900">{order.product.name}</span>
-                          <span className="text-sm text-ink-700">
-                            {formatQuantity(order.yourQuantity ?? 0, order.product.unit)}
-                            {' · '}
-                            {order.yourPaymentStatus === 'paid' ? `Paid · ${formatDeliveryStatus(order.yourDeliveryStatus)} · ${formatReceiptStatus(order.yourReceiptStatus)}` : 'Unpaid'}
-                          </span>
-                        </span>
-                        <StatusBadge status={order.status} />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <Button to="/my-orders" className="mt-6">Go to my orders</Button>
             </Card>
           </div>
         )}

@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { Menu, X } from 'lucide-react'
+import { ClipboardList, Menu, X } from 'lucide-react'
 import { Button } from './Button'
 import { Container } from './Container'
 import { Logo } from './Logo'
 import { NotificationBell } from './NotificationBell'
 import { useAppState } from '../lib/app-state'
 import { cn } from '../lib/format'
+import { needsYou, useMyOrders } from '../lib/my-orders'
 
 const links = [
   { href: '/#how-it-works', label: 'How it works' },
@@ -14,13 +15,20 @@ const links = [
   { href: '/orders', label: 'Open orders' },
 ]
 
+const myOrdersPath = '/my-orders'
+
 export function Navbar({ onBrand = false }: { onBrand?: boolean }) {
   const { user, ready, logout } = useAppState()
-  const navLinks = user?.role === 'admin'
+  const { orders: myOrders } = useMyOrders()
+  const waiting = needsYou(myOrders)
+  // Suppliers and admins only see it once they have joined an order themselves.
+  const showMyOrders = Boolean(user) && (user?.role === 'business' || (myOrders?.length ?? 0) > 0)
+  const roleLinks = user?.role === 'admin'
     ? [...links, { href: '/admin/suppliers', label: 'Admin' }]
     : user?.role === 'supplier'
       ? [...links, { href: '/supplier', label: 'My shop' }]
       : links
+  const navLinks = showMyOrders ? [...roleLinks, { href: myOrdersPath, label: 'My orders' }] : roleLinks
   const [open, setOpen] = useState(false)
   const location = useLocation()
   const menuId = useId()
@@ -114,10 +122,24 @@ export function Navbar({ onBrand = false }: { onBrand?: boolean }) {
               )}
             >
               {link.label}
+              {link.href === myOrdersPath && <WaitingCount count={waiting} className="ml-1.5" />}
             </Link>
           ))}
         </nav>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-0 sm:gap-2">
+          {showMyOrders && (
+            <Link
+              to={myOrdersPath}
+              className={cn(
+                'relative inline-flex size-11 items-center justify-center rounded-md lg:hidden',
+                onBrand ? 'text-white hover:bg-white/10 focus-visible:outline-white' : 'text-ink-900 hover:bg-ink-100',
+              )}
+            >
+              <ClipboardList aria-hidden="true" className="size-5" />
+              <span className="sr-only">My orders</span>
+              <WaitingCount count={waiting} className="absolute top-0.5 right-0" />
+            </Link>
+          )}
           {ready && user && <NotificationBell onBrand={onBrand} />}
           <div className="hidden items-center gap-2 lg:flex">
             <AccountActions userName={ready ? user?.businessName : undefined} onLogout={logout} onBrand={onBrand} />
@@ -153,6 +175,7 @@ export function Navbar({ onBrand = false }: { onBrand?: boolean }) {
                 className="block rounded-md px-2 py-3 text-base font-semibold text-ink-900 hover:bg-ink-100"
               >
                 {link.label}
+                {link.href === myOrdersPath && <WaitingCount count={waiting} className="ml-2" />}
               </Link>
             ))}
           </nav>
@@ -162,6 +185,17 @@ export function Navbar({ onBrand = false }: { onBrand?: boolean }) {
         </Container>
       </div>
     </header>
+  )
+}
+
+/** How many of your orders need you to pay or confirm receipt. */
+function WaitingCount({ count, className }: { count: number; className?: string }) {
+  if (count === 0) return null
+  return (
+    <span className={cn('inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-pool-mine px-1.5 text-xs font-bold text-ink tabular-nums', className)}>
+      {count}
+      <span className="sr-only"> waiting for you</span>
+    </span>
   )
 }
 

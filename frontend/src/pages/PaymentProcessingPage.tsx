@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
+import { Button } from '../components/Button'
 import { CheckoutFrame } from '../components/CheckoutFrame'
 import { Container } from '../components/Container'
 import { isApiError, useAppState } from '../lib/app-state'
@@ -47,7 +48,7 @@ export function PaymentProcessingPage() {
   const receipt = order ? receiptOf(order) : null
 
   return (
-    <CheckoutFrame backTo="/account#orders" backLabel="Your orders">
+    <CheckoutFrame backTo="/my-orders" backLabel="My orders">
       <Container>
         <div className="mx-auto flex min-h-[60vh] max-w-md flex-col items-center justify-center text-center">
           {error && <p role="alert" className="text-danger">{error}</p>}
@@ -68,7 +69,10 @@ export function PaymentProcessingPage() {
               <h1 className="mt-6 font-serif text-3xl text-ink-950">Payment recorded</h1>
               <p className="mt-2 text-ink-700">{receipt.summary}</p>
               <p className="mt-1 font-serif text-3xl tabular-nums text-ink-950">{formatMoney(receipt.total)}</p>
-              <Link to="/account#orders" className="mt-6 text-base font-semibold text-accent-800">Check details</Link>
+              <div className="mt-7 flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
+                <Button to={`/orders/${orderId}`} size="xl">Track this order</Button>
+                <Button to="/my-orders" variant="outline" size="xl">My orders</Button>
+              </div>
             </>
           )}
         </div>
