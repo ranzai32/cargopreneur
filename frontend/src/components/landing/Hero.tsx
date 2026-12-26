@@ -4,7 +4,7 @@ import { cn, formatBusinesses, formatMoney, formatQuantity } from '../../lib/for
 import type { QuantityQuote } from '../../lib/pricing'
 import { Button } from '../Button'
 import { Container } from '../Container'
-import { Pallet } from './Pallet'
+import { Pallet } from '../Pallet'
 
 const cartonsPerLayer = 20
 const fillDuration = 1500

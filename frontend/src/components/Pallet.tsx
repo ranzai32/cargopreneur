@@ -7,10 +7,10 @@ export type CartonGroup = { count: number; owner: CartonOwner }
 
 type Point = [x: number, y: number, z: number]
 
-// A pallet layer is 5 × 4 cartons, seen from above one corner.
-const columns = 5
-const rows = 4
-const perLayer = columns * rows
+/** Cartons along the two sides of one layer, seen from above one corner. */
+export type PalletBase = { columns: number; rows: number }
+
+const defaultBase: PalletBase = { columns: 5, rows: 4 }
 const halfWidth = 44
 const halfHeight = 22
 const layerHeight = 40
@@ -35,7 +35,8 @@ function line(points: Point[]) {
   return `M${points.map(at).join('L')}`
 }
 
-function cartonPaths(groups: CartonGroup[]) {
+function cartonPaths(groups: CartonGroup[], { columns, rows }: PalletBase) {
+  const perLayer = columns * rows
   const owners = groups.flatMap((group) => Array<CartonOwner>(group.count).fill(group.owner))
   const paths = {
     mine: { top: '', left: '', right: '' },
@@ -64,7 +65,7 @@ function cartonPaths(groups: CartonGroup[]) {
   return paths
 }
 
-function woodPaths() {
+function woodPaths({ columns, rows }: PalletBase) {
   const left = (from: number, to: number, low: number, high: number) =>
     shape([[from, rows, low], [to, rows, low], [to, rows, high], [from, rows, high]])
   const right = (from: number, to: number, low: number, high: number) =>
@@ -72,13 +73,19 @@ function woodPaths() {
 
   return {
     top: shape([[0, 0, 0], [columns, 0, 0], [columns, rows, 0], [0, rows, 0]]),
-    left: left(0, 5, -0.2, 0) + left(0, 0.7, -0.65, -0.2) + left(2.15, 2.85, -0.65, -0.2) + left(4.3, 5, -0.65, -0.2),
-    right: right(0, 4, -0.2, 0) + right(0, 0.7, -0.65, -0.2) + right(1.65, 2.35, -0.65, -0.2) + right(3.3, 4, -0.65, -0.2),
+    left: left(0, columns, -0.2, 0) + feet(columns).map(([from, to]) => left(from, to, -0.65, -0.2)).join(''),
+    right: right(0, rows, -0.2, 0) + feet(rows).map(([from, to]) => right(from, to, -0.65, -0.2)).join(''),
   }
 }
 
+/** Where the three feet along a side start and end; narrower on a small pallet. */
+function feet(side: number): Array<[number, number]> {
+  const width = Math.min(0.7, side / 5)
+  return [0, (side - width) / 2, side - width].map((from) => [from, from + width])
+}
+
 /** The dashed outline of the space still to fill, with a line at each level. */
-function outlinePath(levels: number[]) {
+function outlinePath(levels: number[], { columns, rows }: PalletBase) {
   const top = Math.max(...levels)
   const corners: Array<[number, number]> = [[0, rows], [columns, rows], [columns, 0]]
   return [
@@ -88,12 +95,21 @@ function outlinePath(levels: number[]) {
   ].join('')
 }
 
-const woodShape = woodPaths()
+/** Just large enough for the outline and the pallet under it. */
+function fittedViewBox(top: number, { columns, rows }: PalletBase) {
+  const x = -rows * halfWidth - 14
+  const y = -top * layerHeight - 10
+  const width = (columns + rows) * halfWidth + 28
+  const height = (columns + rows) * halfHeight + top * layerHeight + 52
+  return `${x} ${y} ${width} ${height}`
+}
 
 type PalletProps = {
   groups: CartonGroup[]
+  base?: PalletBase
   /** Heights, in layers, marked on the dashed outline. */
   levels?: number[]
+  /** Defaults to a box that fits the drawing. */
   viewBox?: string
   outline: string
   /** The line between cartons, normally the colour behind the drawing. */
@@ -108,8 +124,9 @@ type PalletProps = {
 
 export function Pallet({
   groups,
+  base = defaultBase,
   levels = [5],
-  viewBox = '-190 -210 424 450',
+  viewBox,
   outline,
   gap,
   brand = false,
@@ -118,21 +135,22 @@ export function Pallet({
   className,
   children,
 }: PalletProps) {
-  const cartons = cartonPaths(groups)
+  const cartons = cartonPaths(groups, base)
+  const wooden = woodPaths(base)
   const owners: CartonOwner[] = ['others', 'mine']
 
   return (
     <svg
-      viewBox={viewBox}
+      viewBox={viewBox ?? fittedViewBox(Math.max(...levels), base)}
       className={className}
       role={label ? 'img' : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
     >
-      <path d={outlinePath(levels)} fill="none" stroke={outline} strokeWidth="1.75" strokeDasharray="6 7" />
-      <path d={woodShape.right} fill={wood.right} />
-      <path d={woodShape.left} fill={wood.left} />
-      <path d={woodShape.top} fill={wood.top} />
+      <path d={outlinePath(levels, base)} fill="none" stroke={outline} strokeWidth="1.75" strokeDasharray="6 7" />
+      <path d={wooden.right} fill={wood.right} />
+      <path d={wooden.left} fill={wood.left} />
+      <path d={wooden.top} fill={wood.top} />
       <g stroke={gap} strokeWidth="1.6" strokeLinejoin="round">
         {owners.map((owner) => {
           const colors = faces[brand ? 'brand' : owner]
