@@ -167,6 +167,14 @@ Updates the signed-in user's profile.
 
 `/auth/login` and `/auth/register` are limited to 10 requests per minute per address.
 
+### `GET /regions`
+
+Public. Query: `q` (at least 3 characters). Suggests cities, towns and villages from OpenStreetMap for the "City and region" fields. Limited to 60 requests a minute per client. `502` when OpenStreetMap is unavailable.
+
+```json
+{"items": ["Grand Rapids, Michigan, United States"]}
+```
+
 ### Catalog
 
 These routes are public. A guest, and any signed-in business account, only sees suppliers with `isVerified: true` and the products those suppliers sell. An unverified supplier, and a product from that supplier, is `404`. `GET /suppliers?includeUnverified=true` is ignored unless the session belongs to an admin. An admin also sees unverified suppliers' products on the product and category routes.

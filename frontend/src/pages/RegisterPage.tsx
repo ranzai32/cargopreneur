@@ -5,6 +5,7 @@ import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { Container } from '../components/Container'
 import { PageLayout } from '../components/PageLayout'
+import { RegionField } from '../components/RegionField'
 import { TextField } from '../components/TextField'
 import { fieldErrorsOf, isApiError, useAppState } from '../lib/app-state'
 
@@ -29,7 +30,7 @@ export function RegisterPage() {
     if (!form.contactName.trim()) nextErrors.contactName = 'Contact name is required'
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) nextErrors.email = 'Enter a valid email address'
     if (form.password.length < 8) nextErrors.password = 'Password must be at least 8 characters'
-    if (!form.region.trim()) nextErrors.region = 'Region is required'
+    if (!form.region.trim()) nextErrors.region = 'Choose a city from the list'
     setFieldErrors(nextErrors)
     setMessage('')
     if (Object.keys(nextErrors).length > 0) return
@@ -66,7 +67,7 @@ export function RegisterPage() {
             <TextField id="businessName" label="Business name" autoComplete="organization" value={form.businessName} error={fieldErrors.businessName} onChange={(event) => update('businessName', event.target.value)} />
             <TextField id="contactName" label="Your name" autoComplete="name" value={form.contactName} error={fieldErrors.contactName} onChange={(event) => update('contactName', event.target.value)} />
             <TextField id="email" label="Email" type="email" autoComplete="email" value={form.email} error={fieldErrors.email} onChange={(event) => update('email', event.target.value)} />
-            <TextField id="region" label="City and region" autoComplete="address-level1" value={form.region} error={fieldErrors.region} onChange={(event) => update('region', event.target.value)} />
+            <RegionField id="region" label="City and region" value={form.region} error={fieldErrors.region} onChange={(value) => update('region', value)} />
             <TextField id="password" label="Password" type="password" autoComplete="new-password" value={form.password} error={fieldErrors.password} onChange={(event) => update('password', event.target.value)} />
             <Button type="submit" disabled={pending}>
               {pending ? 'Creating account…' : 'Create account'}

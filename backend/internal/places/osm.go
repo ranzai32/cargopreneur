@@ -3,6 +3,7 @@ package places
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -15,6 +16,7 @@ type Suggester interface {
 	Suggest(ctx context.Context, query string) ([]string, error)
 }
 
+// OSM suggests full addresses.
 type OSM struct {
 	Client   *http.Client
 	Endpoint string
@@ -22,7 +24,17 @@ type OSM struct {
 
 type osmPlace struct {
 	DisplayName string `json:"display_name"`
+	Name        string `json:"name"`
+	AddressType string `json:"addresstype"`
+	Address     struct {
+		State   string `json:"state"`
+		Country string `json:"country"`
+	} `json:"address"`
 }
+
+const osmMaxWait = 5 * time.Second
+
+var errOSMBusy = errors.New("openstreetmap queue is full")
 
 var (
 	osmMu   sync.Mutex
@@ -34,6 +46,14 @@ func (o OSM) Suggest(ctx context.Context, query string) ([]string, error) {
 	if len([]rune(query)) < 3 {
 		return []string{}, nil
 	}
+	payload, err := o.search(ctx, url.Values{"q": {query}, "limit": {"6"}})
+	if err != nil {
+		return nil, err
+	}
+	return osmLabels(payload), nil
+}
+
+func (o OSM) search(ctx context.Context, params url.Values) ([]osmPlace, error) {
 	if err := waitOSM(ctx); err != nil {
 		return nil, err
 	}
@@ -49,11 +69,8 @@ func (o OSM) Suggest(ctx context.Context, query string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	values := parsed.Query()
-	values.Set("q", query)
-	values.Set("format", "jsonv2")
-	values.Set("limit", "6")
-	parsed.RawQuery = values.Encode()
+	params.Set("format", "jsonv2")
+	parsed.RawQuery = params.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
 	if err != nil {
 		return nil, err
@@ -72,7 +89,7 @@ func (o OSM) Suggest(ctx context.Context, query string) ([]string, error) {
 	if err := json.NewDecoder(res.Body).Decode(&payload); err != nil {
 		return nil, err
 	}
-	return osmLabels(payload), nil
+	return payload, nil
 }
 
 func osmLabels(payload []osmPlace) []string {
@@ -92,13 +109,21 @@ func osmLabels(payload []osmPlace) []string {
 	return items
 }
 
+// waitOSM spaces requests a second apart, as the Nominatim usage policy asks.
+// Each caller reserves its own slot; when the queue is too long it gives up.
 func waitOSM(ctx context.Context) error {
 	osmMu.Lock()
-	wait := time.Until(osmNext)
-	if wait < 0 {
-		wait = 0
+	now := time.Now()
+	slot := osmNext
+	if slot.Before(now) {
+		slot = now
 	}
-	osmNext = time.Now().Add(time.Second)
+	wait := slot.Sub(now)
+	if wait > osmMaxWait {
+		osmMu.Unlock()
+		return errOSMBusy
+	}
+	osmNext = slot.Add(time.Second)
 	osmMu.Unlock()
 	if wait == 0 {
 		return nil

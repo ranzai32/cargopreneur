@@ -3,6 +3,7 @@ package httpapi
 import (
 	"log/slog"
 	"net/http"
+	"time"
 
 	"cargoprener/backend/internal/auth"
 	"cargoprener/backend/internal/domain"
@@ -59,6 +60,9 @@ func NewRouter(cfg RouterConfig) http.Handler {
 		serveUpload(cfg.UploadDir, w, r)
 	})
 	router.With(requireAuth(cfg.Users, cfg.Tokens)).Get("/addresses", addressHandler(places.OSM{}))
+	// Public because the sign-up form needs it. It has its own limit so that
+	// typing a city does not use up the sign-up and log-in attempts.
+	router.With(rateLimit(NewRateLimiter(60, time.Minute))).Get("/regions", addressHandler(&places.Regions{}))
 	if cfg.Addresses != nil {
 		book := AddressHandler{book: cfg.Addresses}
 		router.With(requireAuth(cfg.Users, cfg.Tokens)).Get("/me/addresses", book.List)

@@ -6,6 +6,7 @@ import { Card } from '../components/Card'
 import { Container } from '../components/Container'
 import { PageHeader } from '../components/PageHeader'
 import { PageLayout } from '../components/PageLayout'
+import { RegionField } from '../components/RegionField'
 import { TextField } from '../components/TextField'
 import type { ProfileInput } from '../lib/api'
 import { fieldErrorsOf, isApiError, useAppState } from '../lib/app-state'
@@ -140,7 +141,7 @@ function ProfileForm({ user, onDone }: { user: ApiUser; onDone: () => void }) {
     if (!form.businessName.trim()) nextErrors.businessName = 'Business name is required'
     if (!form.contactName.trim()) nextErrors.contactName = 'Contact name is required'
     if (!form.email.trim()) nextErrors.email = 'Email is required'
-    if (!form.region.trim()) nextErrors.region = 'Region is required'
+    if (!form.region.trim()) nextErrors.region = 'Choose a city from the list'
     setFieldErrors(nextErrors)
     setMessage('')
     if (Object.keys(nextErrors).length > 0) return
@@ -163,7 +164,7 @@ function ProfileForm({ user, onDone }: { user: ApiUser; onDone: () => void }) {
       <TextField id="businessName" label="Business name" autoComplete="organization" value={form.businessName} error={fieldErrors.businessName} onChange={(event) => update('businessName', event.target.value)} />
       <TextField id="contactName" label="Contact name" autoComplete="name" value={form.contactName} error={fieldErrors.contactName} onChange={(event) => update('contactName', event.target.value)} />
       <TextField id="email" label="Email" type="email" autoComplete="email" value={form.email} error={fieldErrors.email} onChange={(event) => update('email', event.target.value)} />
-      <TextField id="region" label="Region" value={form.region} error={fieldErrors.region} onChange={(event) => update('region', event.target.value)} />
+      <RegionField id="region" label="City and region" value={form.region} error={fieldErrors.region} onChange={(value) => update('region', value)} />
       <div className="flex flex-wrap gap-3">
         <Button type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save'}</Button>
         <Button variant="secondary" onClick={onDone} disabled={pending}>Cancel</Button>

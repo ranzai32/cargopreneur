@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { Badge } from '../../components/Badge'
 import { Button } from '../../components/Button'
 import { Card } from '../../components/Card'
-import { AddressField } from '../../components/AddressField'
+import { RegionField } from '../../components/RegionField'
 import { TextField } from '../../components/TextField'
 import { api, exampleMode } from '../../lib/api'
 import { fieldErrorsOf, isApiError, useAppState } from '../../lib/app-state'
@@ -29,6 +29,8 @@ function SupplierManager() {
   const [suppliers, setSuppliers] = useState<ApiSupplier[]>([])
   const [loaded, setLoaded] = useState(false)
   const [form, setForm] = useState(empty)
+  // Remounts the region field when the form is cleared, since it keeps its own text.
+  const [formKey, setFormKey] = useState(0)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [message, setMessage] = useState('')
   const [problem, setProblem] = useState(false)
@@ -72,7 +74,7 @@ function SupplierManager() {
     event.preventDefault()
     const nextErrors: Record<string, string> = {}
     if (!form.name.trim()) nextErrors.name = 'Name is required'
-    if (!form.region.trim()) nextErrors.region = 'Region is required'
+    if (!form.region.trim()) nextErrors.region = 'Choose a city from the list'
     setFieldErrors(nextErrors)
     setProblem(false)
     setMessage('')
@@ -86,6 +88,7 @@ function SupplierManager() {
       })
       setSuppliers((current) => [...current, created].sort((a, b) => a.name.localeCompare(b.name)))
       setForm(empty)
+      setFormKey((current) => current + 1)
       setProblem(false)
       setMessage('Supplier added.')
       const email = form.loginEmail.trim()
@@ -149,7 +152,7 @@ function SupplierManager() {
           )}
           <TextField id="supplier-name" label="Name" value={form.name} error={fieldErrors.name} onChange={(event) => update('name', event.target.value)} />
           <TextField id="supplier-description" label="Description" value={form.description} error={fieldErrors.description} onChange={(event) => update('description', event.target.value)} />
-          <AddressField id="supplier-region" label="Region" value={form.region} error={fieldErrors.region} onChange={(value) => update('region', value)} />
+          <RegionField key={formKey} id="supplier-region" label="City and region" value={form.region} error={fieldErrors.region} onChange={(value) => update('region', value)} />
           <div>
             <TextField id="supplier-login" label="Login email (optional)" type="email" value={form.loginEmail} onChange={(event) => update('loginEmail', event.target.value)} />
             <p className="mt-1 text-xs text-ink-600">The email of an account that already signed up. It becomes this supplier's login.</p>
