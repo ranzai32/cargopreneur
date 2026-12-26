@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { Container } from '../components/Container'
+import { DeliveryRoute } from '../components/DeliveryRoute'
 import { InviteButton } from '../components/InviteButton'
 import { OrderBusinesses, QuantityEditor } from '../components/OrderParticipation'
 import { PageLayout } from '../components/PageLayout'
@@ -15,7 +16,7 @@ import { StatusBadge } from './OrdersPage'
 import { fieldErrorsOf, isApiError, useAppState } from '../lib/app-state'
 import { deliveryChoice } from '../lib/delivery'
 import { resolveTier } from '../lib/pricing'
-import { cn, daysUntil, disputeCategories, formatDay, formatDaysLeft, formatDeliveryStatus, formatMoney, formatQuantity, formatReceiptStatus, pluralUnit, wholeNumber } from '../lib/format'
+import { cn, daysUntil, disputeCategories, formatDay, formatDaysLeft, formatMoney, formatQuantity, pluralUnit, wholeNumber } from '../lib/format'
 import { mediaUrl } from '../lib/media'
 import { DisputeReply, DisputeStatusBadge, DisputeThread, PhotoPicker } from '../components/Disputes'
 import { api } from '../lib/api'
@@ -173,12 +174,11 @@ export function OrderPage() {
         <div className="mt-11 grid items-start gap-8 lg:grid-cols-2 lg:gap-14">
           {paid ? (
             <Panel title="Your delivery">
-              <dl className="mt-4">
+              <DeliveryRoute order={order} />
+              <dl className="mt-6">
                 <Row label="Quantity">{formatQuantity(mine, unit)}</Row>
                 {order.yourDeliveryMethod && <Row label="Method">{deliveryChoice(order.yourDeliveryMethod, mine)?.name ?? order.yourDeliveryMethod}</Row>}
                 {order.yourShippingFee !== null && <Row label="Delivery fee">{order.yourShippingFee === 0 ? 'Free' : formatMoney(order.yourShippingFee)}</Row>}
-                <Row label="Supplier">{formatDeliveryStatus(order.yourDeliveryStatus)}</Row>
-                <Row label="Your receipt">{formatReceiptStatus(order.yourReceiptStatus)}</Row>
                 {(order.yourRefundedAmount ?? 0) > 0 && <Row label="Refunded to you">{formatMoney(order.yourRefundedAmount ?? 0)}</Row>}
               </dl>
               {!delivered && <p className="mt-3 text-muted">You can confirm receipt after the supplier marks the order delivered.</p>}
@@ -308,6 +308,9 @@ function poolSummary(order: ApiOrder, view: OrderView & { price: number | null }
   if (!view.paid) return { headline: 'The minimum is reached', detail: `${collected} ${areIn}${each}. Joining is closed and checkout is open.` }
   if (view.received) return { headline: 'You received your order', detail: 'The order is complete when every business has confirmed.' }
   if (view.delivered) return { headline: 'Your order was delivered', detail: 'Check the goods, then confirm that you received them.' }
+  if (order.yourDeliveryStatus === 'shipped' && order.yourDeliveryMethod === 'pickup') {
+    return { headline: 'Your order is ready for pickup', detail: 'Collect it from the supplier, who then marks it handed over.' }
+  }
   if (order.yourDeliveryStatus === 'shipped') return { headline: 'Your order is on its way', detail: 'The supplier will mark it delivered when it arrives.' }
   return order.allPaid
     ? { headline: 'Everyone has paid', detail: `${collected}${each}. The supplier can ship now.` }

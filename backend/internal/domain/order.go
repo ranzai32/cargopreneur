@@ -77,10 +77,16 @@ type Order struct {
 	YourReceiptStatus  *string
 	YourRefundedAmount *float64
 	YourAutoReceived   *bool
-	AllPaid            bool
-	Participants       []Participation
-	Disputes           []Dispute
-	Product            Product
+	// The viewer's own delivery address and dates, never another buyer's.
+	YourShippingAddress *string
+	YourPaidAt          *time.Time
+	YourShippedAt       *time.Time
+	YourDeliveredAt     *time.Time
+	YourReceivedAt      *time.Time
+	AllPaid             bool
+	Participants        []Participation
+	Disputes            []Dispute
+	Product             Product
 }
 
 type Participation struct {
@@ -118,26 +124,31 @@ type ParticipationJSON struct {
 }
 
 type OrderJSON struct {
-	ID                 uuid.UUID           `json:"id"`
-	Status             string              `json:"status"`
-	MOQ                int                 `json:"moq"`
-	Deadline           time.Time           `json:"deadline"`
-	CreatedAt          time.Time           `json:"createdAt"`
-	CollectedQty       int                 `json:"collectedQty"`
-	ParticipantCount   int                 `json:"participantCount"`
-	YourQuantity       *int                `json:"yourQuantity"`
-	YourPaymentStatus  *string             `json:"yourPaymentStatus"`
-	YourDeliveryStatus *string             `json:"yourDeliveryStatus"`
-	YourDeliveryMethod *string             `json:"yourDeliveryMethod"`
-	YourShippingFee    *float64            `json:"yourShippingFee"`
-	YourReceiptStatus  *string             `json:"yourReceiptStatus"`
-	YourRefundedAmount *float64            `json:"yourRefundedAmount"`
-	YourAutoReceived   *bool               `json:"yourAutoReceived"`
-	AllPaid            bool                `json:"allPaid"`
-	Participants       []ParticipationJSON `json:"participants"`
-	CoBuyers           []CoBuyerJSON       `json:"coBuyers"`
-	Disputes           []DisputeJSON       `json:"disputes"`
-	Product            ProductJSON         `json:"product"`
+	ID                  uuid.UUID           `json:"id"`
+	Status              string              `json:"status"`
+	MOQ                 int                 `json:"moq"`
+	Deadline            time.Time           `json:"deadline"`
+	CreatedAt           time.Time           `json:"createdAt"`
+	CollectedQty        int                 `json:"collectedQty"`
+	ParticipantCount    int                 `json:"participantCount"`
+	YourQuantity        *int                `json:"yourQuantity"`
+	YourPaymentStatus   *string             `json:"yourPaymentStatus"`
+	YourDeliveryStatus  *string             `json:"yourDeliveryStatus"`
+	YourDeliveryMethod  *string             `json:"yourDeliveryMethod"`
+	YourShippingFee     *float64            `json:"yourShippingFee"`
+	YourReceiptStatus   *string             `json:"yourReceiptStatus"`
+	YourRefundedAmount  *float64            `json:"yourRefundedAmount"`
+	YourAutoReceived    *bool               `json:"yourAutoReceived"`
+	YourShippingAddress *string             `json:"yourShippingAddress"`
+	YourPaidAt          *time.Time          `json:"yourPaidAt"`
+	YourShippedAt       *time.Time          `json:"yourShippedAt"`
+	YourDeliveredAt     *time.Time          `json:"yourDeliveredAt"`
+	YourReceivedAt      *time.Time          `json:"yourReceivedAt"`
+	AllPaid             bool                `json:"allPaid"`
+	Participants        []ParticipationJSON `json:"participants"`
+	CoBuyers            []CoBuyerJSON       `json:"coBuyers"`
+	Disputes            []DisputeJSON       `json:"disputes"`
+	Product             ProductJSON         `json:"product"`
 }
 
 type NewOrder struct {
@@ -177,26 +188,31 @@ func (o Order) JSON() OrderJSON {
 		disputes = append(disputes, dispute.JSON())
 	}
 	return OrderJSON{
-		ID:                 o.ID,
-		Status:             o.Status,
-		MOQ:                o.MOQ,
-		Deadline:           o.Deadline.UTC(),
-		CreatedAt:          o.CreatedAt.UTC(),
-		CollectedQty:       o.CollectedQty,
-		ParticipantCount:   o.ParticipantCount,
-		YourQuantity:       o.YourQuantity,
-		YourPaymentStatus:  o.YourPaymentStatus,
-		YourDeliveryStatus: o.YourDeliveryStatus,
-		YourDeliveryMethod: o.YourDeliveryMethod,
-		YourShippingFee:    o.YourShippingFee,
-		YourReceiptStatus:  o.YourReceiptStatus,
-		YourRefundedAmount: o.YourRefundedAmount,
-		YourAutoReceived:   o.YourAutoReceived,
-		AllPaid:            o.AllPaid,
-		Participants:       participants,
-		CoBuyers:           []CoBuyerJSON{},
-		Disputes:           disputes,
-		Product:            o.Product.JSON(),
+		ID:                  o.ID,
+		Status:              o.Status,
+		MOQ:                 o.MOQ,
+		Deadline:            o.Deadline.UTC(),
+		CreatedAt:           o.CreatedAt.UTC(),
+		CollectedQty:        o.CollectedQty,
+		ParticipantCount:    o.ParticipantCount,
+		YourQuantity:        o.YourQuantity,
+		YourPaymentStatus:   o.YourPaymentStatus,
+		YourDeliveryStatus:  o.YourDeliveryStatus,
+		YourDeliveryMethod:  o.YourDeliveryMethod,
+		YourShippingFee:     o.YourShippingFee,
+		YourReceiptStatus:   o.YourReceiptStatus,
+		YourRefundedAmount:  o.YourRefundedAmount,
+		YourAutoReceived:    o.YourAutoReceived,
+		YourShippingAddress: o.YourShippingAddress,
+		YourPaidAt:          o.YourPaidAt,
+		YourShippedAt:       o.YourShippedAt,
+		YourDeliveredAt:     o.YourDeliveredAt,
+		YourReceivedAt:      o.YourReceivedAt,
+		AllPaid:             o.AllPaid,
+		Participants:        participants,
+		CoBuyers:            []CoBuyerJSON{},
+		Disputes:            disputes,
+		Product:             o.Product.JSON(),
 	}
 }
 

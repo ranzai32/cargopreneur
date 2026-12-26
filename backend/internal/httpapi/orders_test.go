@@ -357,6 +357,15 @@ func TestPayOrderRecordsSimulatedPayment(t *testing.T) {
 	if paid["yourDeliveryMethod"] != "freight" || paid["yourShippingFee"] != 30.7 {
 		t.Fatalf("delivery = %#v %#v", paid["yourDeliveryMethod"], paid["yourShippingFee"])
 	}
+	if paid["yourShippingAddress"] != "12 Dock Street" {
+		t.Fatalf("own address = %#v", paid["yourShippingAddress"])
+	}
+	for name, cookie := range map[string]*http.Cookie{"partner": partnerCookie, "outsider": outsiderCookie, "guest": nil} {
+		seen, _ := request(t, router, http.MethodGet, "/orders/"+confirmedID.String(), nil, cookie, http.StatusOK)
+		if seen["yourShippingAddress"] != nil || len(seen["participants"].([]any)) != 0 {
+			t.Fatalf("%s sees address %#v, participants %#v", name, seen["yourShippingAddress"], seen["participants"])
+		}
+	}
 	if saved := savedAddress(t, orders, confirmedID, payer.ID); saved != "12 Dock Street" {
 		t.Fatalf("address = %q", saved)
 	}
@@ -451,7 +460,7 @@ func signedIn(t *testing.T, users *fakeUsers, tokens *auth.Tokens, role, email s
 
 func assertOrderShape(t *testing.T, order map[string]any) {
 	t.Helper()
-	want := []string{"allPaid", "coBuyers", "collectedQty", "createdAt", "deadline", "disputes", "id", "moq", "participantCount", "participants", "product", "status", "yourAutoReceived", "yourDeliveryMethod", "yourDeliveryStatus", "yourPaymentStatus", "yourQuantity", "yourReceiptStatus", "yourRefundedAmount", "yourShippingFee"}
+	want := []string{"allPaid", "coBuyers", "collectedQty", "createdAt", "deadline", "disputes", "id", "moq", "participantCount", "participants", "product", "status", "yourAutoReceived", "yourDeliveredAt", "yourDeliveryMethod", "yourDeliveryStatus", "yourPaidAt", "yourPaymentStatus", "yourQuantity", "yourReceiptStatus", "yourReceivedAt", "yourRefundedAmount", "yourShippedAt", "yourShippingAddress", "yourShippingFee"}
 	if !sameStrings(mapKeys(order), want) {
 		t.Fatalf("order keys = %#v", mapKeys(order))
 	}
@@ -974,6 +983,7 @@ func (m *memOrders) view(order *storedOrder, viewerID *uuid.UUID) (domain.Order,
 	var delivery *string
 	var method *string
 	var fee *float64
+	var address *string
 	var receipt *string
 	allPaid := len(order.parts) > 0
 	for _, part := range order.parts {
@@ -1007,30 +1017,33 @@ func (m *memOrders) view(order *storedOrder, viewerID *uuid.UUID) (domain.Order,
 				feeCopy := part.shippingFee
 				method = &methodCopy
 				fee = &feeCopy
+				addressCopy := part.shippingAddress
+				address = &addressCopy
 			}
 			receiptCopy := receiptStatusOf(part)
 			receipt = &receiptCopy
 		}
 	}
 	return domain.Order{
-		ID:                 order.id,
-		ProductID:          order.productID,
-		Status:             order.status,
-		MOQ:                order.moq,
-		Deadline:           order.deadline,
-		CreatedAt:          order.createdAt,
-		CollectedQty:       collectedQuantity(order),
-		ParticipantCount:   len(order.parts),
-		YourQuantity:       yours,
-		YourPaymentStatus:  payment,
-		YourDeliveryStatus: delivery,
-		YourDeliveryMethod: method,
-		YourShippingFee:    fee,
-		YourReceiptStatus:  receipt,
-		AllPaid:            allPaid,
-		Participants:       participants,
-		Disputes:           disputes,
-		Product:            product,
+		ID:                  order.id,
+		ProductID:           order.productID,
+		Status:              order.status,
+		MOQ:                 order.moq,
+		Deadline:            order.deadline,
+		CreatedAt:           order.createdAt,
+		CollectedQty:        collectedQuantity(order),
+		ParticipantCount:    len(order.parts),
+		YourQuantity:        yours,
+		YourPaymentStatus:   payment,
+		YourDeliveryStatus:  delivery,
+		YourDeliveryMethod:  method,
+		YourShippingFee:     fee,
+		YourShippingAddress: address,
+		YourReceiptStatus:   receipt,
+		AllPaid:             allPaid,
+		Participants:        participants,
+		Disputes:            disputes,
+		Product:             product,
 	}, nil
 }
 
