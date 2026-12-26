@@ -419,10 +419,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       if (!exampleMode) return api.openDispute(orderId, { ...input, reason: trimmed })
       const current = orders.find((item) => item.id === orderId)
       if (!current) throw new ApiError(404, 'Order not found')
-      if (current.status !== 'confirmed' && current.status !== 'paid' && current.status !== 'completed') {
-        throw new ApiError(400, 'This order cannot be disputed')
-      }
       if (!current.yourQuantity) throw new ApiError(403, 'You are not part of this order')
+      if (current.yourDeliveryStatus !== 'delivered' || (current.status !== 'paid' && current.status !== 'completed')) {
+        throw new ApiError(400, 'You can open a dispute after the supplier marks your order delivered')
+      }
       if ((current.disputes ?? []).some((item) => item.status === 'open' && item.openedBy === user.id)) {
         throw new ApiError(409, 'You already have an open dispute on this order')
       }

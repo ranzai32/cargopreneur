@@ -95,22 +95,23 @@ func (s *Store) OpenDispute(ctx context.Context, orderID, userID uuid.UUID, inpu
 		if err != nil {
 			return nil, err
 		}
-		if !domain.DisputeAllowed(head.Status) {
-			denied = domain.ErrDisputeNotAllowed
-			return notices, nil
-		}
 		var participationID uuid.UUID
+		var deliveryStatus string
 		err = tx.QueryRow(ctx, `
-			SELECT id FROM order_participations
+			SELECT id, delivery_status FROM order_participations
 			WHERE order_id = $1 AND user_id = $2
 			FOR UPDATE
-		`, orderID, userID).Scan(&participationID)
+		`, orderID, userID).Scan(&participationID, &deliveryStatus)
 		if errors.Is(err, pgx.ErrNoRows) {
 			denied = domain.ErrNotParticipant
 			return notices, nil
 		}
 		if err != nil {
 			return nil, fmt.Errorf("find participation: %w", err)
+		}
+		if !domain.DisputeAllowed(head.Status, deliveryStatus) {
+			denied = domain.ErrDisputeNotAllowed
+			return notices, nil
 		}
 		var open bool
 		if err := tx.QueryRow(ctx, `

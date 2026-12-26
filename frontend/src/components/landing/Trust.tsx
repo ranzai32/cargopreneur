@@ -12,7 +12,7 @@ const protections = [
   },
   {
     title: 'Disputes have a reviewer',
-    body: 'After a confirmed order, any business on it can open a dispute about delivery or the goods. An admin reviews the case and records the outcome.',
+    body: 'Once an order is marked delivered, any business on it can open a dispute about the delivery or the goods. An admin reviews the case and records the outcome.',
   },
 ]
 

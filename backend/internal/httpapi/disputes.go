@@ -196,7 +196,7 @@ func (h DisputeHandler) writeDisputeError(w http.ResponseWriter, err error, notF
 	case errors.Is(err, domain.ErrNotFound):
 		writeError(w, http.StatusNotFound, notFound, nil)
 	case errors.Is(err, domain.ErrDisputeNotAllowed):
-		writeError(w, http.StatusBadRequest, "This order cannot be disputed", nil)
+		writeError(w, http.StatusBadRequest, "You can open a dispute after the supplier marks your order delivered", nil)
 	case errors.Is(err, domain.ErrNotParticipant):
 		writeError(w, http.StatusForbidden, "You are not part of this order", nil)
 	case errors.Is(err, domain.ErrNotDisputeOwner):

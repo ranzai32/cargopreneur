@@ -262,13 +262,14 @@ func (d DisputeDetail) Refundable() float64 {
 	return math.Max(0, roundMoney(d.PaidAmount-d.RefundedAmount))
 }
 
-func DisputeAllowed(status string) bool {
-	switch status {
-	case OrderConfirmed, OrderPaid, OrderCompleted:
-		return true
-	default:
+// DisputeAllowed reports whether a buyer can open a dispute: only once the
+// supplier has marked that buyer's own shipment delivered. Until then there is
+// nothing to judge, and the buyer can contact the supplier directly.
+func DisputeAllowed(orderStatus, deliveryStatus string) bool {
+	if deliveryStatus != DeliveryDelivered {
 		return false
 	}
+	return orderStatus == OrderPaid || orderStatus == OrderCompleted
 }
 
 // ParseDisputeReason checks the reason text on its own. Kept for callers that
