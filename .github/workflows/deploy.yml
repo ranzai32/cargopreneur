@@ -15,14 +15,14 @@ jobs:
       - name: Rebuild the app on the server
         uses: appleboy/ssh-action@v1.2.2
         with:
-          host: 5.199.162.254
-          username: root
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          host: ${{ secrets.VM_HOST }}
+          username: ${{ secrets.VM_USER }}
+          key: ${{ secrets.VM_SSH_KEY }}
           command_timeout: 30m
           script_stop: true
           script: |
             set -euo pipefail
-            cd /root/bot
+            cd ~/app
             git fetch origin main
             git checkout main
             git reset --hard origin/main
