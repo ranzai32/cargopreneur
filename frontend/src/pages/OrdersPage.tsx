@@ -66,15 +66,10 @@ export function OrdersPage() {
   return (
     <PageLayout>
       <Container className="pt-8 pb-18 text-[17px] leading-normal text-ink sm:pt-11">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between sm:gap-8">
-          <div>
-            <h1 className="font-serif text-[40px] leading-[1.05] font-semibold tracking-[-0.02em] sm:text-5xl">Open orders</h1>
-            <p className="mt-2 max-w-[52ch] text-[19px] text-ink-soft">
-              Add only what you need. If the minimum is reached before the deadline, everyone pays the wholesale price.
-            </p>
-          </div>
-          <Button to="/orders/new" variant="outline" size="xl" className="shrink-0">Create an order</Button>
-        </div>
+        <h1 className="font-serif text-[40px] leading-[1.05] font-semibold tracking-[-0.02em] sm:text-5xl">Open orders</h1>
+        <p className="mt-2 max-w-[52ch] text-[19px] text-ink-soft">
+          Add only what you need. If the minimum is reached before the deadline, everyone pays the wholesale price.
+        </p>
 
         <div className="mt-8 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-line">
           <div role="group" aria-label="Order status" className="flex flex-wrap gap-x-5 sm:gap-x-6.5">
