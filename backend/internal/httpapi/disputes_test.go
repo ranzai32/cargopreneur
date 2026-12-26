@@ -171,7 +171,7 @@ func TestDisputeErrorsMapToStatuses(t *testing.T) {
 		message string
 	}{
 		{domain.ErrNotFound, http.StatusNotFound, "Order not found"},
-		{domain.ErrDisputeNotAllowed, http.StatusBadRequest, "This order cannot be disputed"},
+		{domain.ErrDisputeNotAllowed, http.StatusBadRequest, "You can open a dispute after the supplier marks your order delivered"},
 		{domain.ErrNotParticipant, http.StatusForbidden, "You are not part of this order"},
 		{domain.ErrDisputeOpen, http.StatusConflict, "You already have an open dispute on this order"},
 	}

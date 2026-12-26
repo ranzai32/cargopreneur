@@ -64,7 +64,6 @@ export function OrderPage() {
     tiers,
   })
   const open = order.status === 'open' && daysUntil(order.deadline.slice(0, 10)) > 0
-  const canDispute = Boolean(order.yourQuantity) && (order.status === 'confirmed' || order.status === 'paid' || order.status === 'completed')
 
   async function handleReceive() {
     setPending(true)
@@ -106,6 +105,9 @@ export function OrderPage() {
   const canPay = joined && order.status === 'confirmed' && !paid
   const delivered = order.yourDeliveryStatus === 'delivered'
   const received = order.yourReceiptStatus === 'received'
+  // The supplier has to mark your own shipment delivered first; the API enforces the same.
+  const canDispute = joined && delivered && (order.status === 'paid' || order.status === 'completed')
+  const awaitingDelivery = paid && !delivered && order.status !== 'cancelled'
   const steps = orderSteps({ joined, open, canPay, paid, delivered, received, closed: !open && !joined })
 
   return (
@@ -240,7 +242,7 @@ export function OrderPage() {
         </div>
         {order.yourQuantity ? <SupplierContact supplierId={order.product.supplier.id} supplierName={order.product.supplier.name} /> : null}
         {order.yourQuantity ? <OtherBuyers order={order} /> : null}
-        {(canDispute || (order.disputes ?? []).length > 0) && (
+        {(canDispute || awaitingDelivery || (order.disputes ?? []).length > 0) && (
           <BuyerDisputes order={order} canDispute={canDispute} onChange={setOrder} />
         )}
       </Container>
@@ -336,7 +338,7 @@ function BuyerDisputes({ order, canDispute, onChange }: { order: ApiOrder; canDi
     <Card className="mt-8 p-5 sm:p-6">
       <h2 className="font-serif text-2xl text-ink-950">Disputes</h2>
       <p className="mt-2 text-sm text-ink-700">
-        If the goods arrive damaged, short, wrong, or not at all, open a dispute. The supplier is notified and can respond.
+        If the goods arrive damaged, short or wrong, or are marked delivered but never came, open a dispute. The supplier is notified and can respond.
         An admin then decides and can refund you. Only you, the supplier, and admins see your dispute.
       </p>
       {message && <p role="status" className="mt-3 text-sm text-ink-800">{message}</p>}
@@ -367,6 +369,11 @@ function BuyerDisputes({ order, canDispute, onChange }: { order: ApiOrder; canDi
             </li>
           ))}
         </ul>
+      )}
+      {!canDispute && !hasOpen && order.status !== 'cancelled' && (
+        <p className="mt-4 rounded-md bg-ink-50 px-3 py-2 text-sm text-ink-800">
+          You can open a dispute after the supplier marks your order delivered. Until then, contact the supplier with any questions.
+        </p>
       )}
       {canDispute && !hasOpen && (
         <form

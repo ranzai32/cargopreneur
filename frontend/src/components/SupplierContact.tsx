@@ -30,7 +30,7 @@ export function SupplierContact({ supplierId, supplierName }: { supplierId: stri
       <p className="mt-2 text-sm text-ink-700">
         Questions about delivery or the goods? Write to{' '}
         <Link to={`/suppliers/${supplierId}`} className="font-semibold text-accent-800">{supplierName}</Link> directly.
-        For a problem you want an admin to decide, open a dispute below.
+        After delivery, you can also open a dispute on this page for an admin to decide.
       </p>
       <ContactLines email={email} phone={phone} />
     </Card>

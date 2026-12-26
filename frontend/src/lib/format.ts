@@ -44,7 +44,7 @@ export const disputeCategories = [
   { value: 'damaged', label: 'Goods arrived damaged' },
   { value: 'short', label: 'Fewer units than paid for' },
   { value: 'wrong_item', label: 'Wrong product' },
-  { value: 'not_delivered', label: 'Never arrived' },
+  { value: 'not_delivered', label: 'Marked delivered, but never arrived' },
   { value: 'other', label: 'Something else' },
 ] as const
 
