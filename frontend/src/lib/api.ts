@@ -162,6 +162,16 @@ async function uploadFile(path: string, file: File) {
   return payload.url
 }
 
+const orderListeners = new Set<() => void>()
+
+/** Calls back after this browser changes an order: joining, paying, confirming receipt. */
+export function onOrdersChanged(listener: () => void) {
+  orderListeners.add(listener)
+  return () => {
+    orderListeners.delete(listener)
+  }
+}
+
 async function request<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const response = await fetch(`${apiBase}${path}`, {
     method: init?.method ?? 'GET',
@@ -181,6 +191,9 @@ async function request<T>(path: string, init?: { method?: string; body?: unknown
   } | null
   if (!response.ok) {
     throw new ApiError(response.status, payload?.message || 'Request failed', payload?.fieldErrors)
+  }
+  if (init?.method && init.method !== 'GET' && /^\/(orders|disputes)\b/.test(path)) {
+    orderListeners.forEach((listener) => listener())
   }
   return payload as T
 }
