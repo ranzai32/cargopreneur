@@ -6,6 +6,7 @@ import { api, exampleMode } from '../lib/api'
 import { isApiError } from '../lib/app-state'
 import { formatBusinesses, formatQuantity, pluralUnit, wholeNumber } from '../lib/format'
 import type { ApiOrder } from '../types/catalog'
+import { phoneLink } from '../lib/contact'
 
 /**
  * The buyer's quantity and what it costs. A change is saved with a button, not
@@ -82,7 +83,7 @@ export function QuantityEditor({ order, currentTier, onChange }: { order: ApiOrd
   )
 }
 
-/** Who is in the order. Names and emails are only sent to participants. */
+/** Who is in the order. Names and contacts are only sent to participants. */
 export function OrderBusinesses({ order, businessName }: { order: ApiOrder; businessName: string }) {
   const others = order.coBuyers ?? []
   const unit = order.product.unit
@@ -94,7 +95,7 @@ export function OrderBusinesses({ order, businessName }: { order: ApiOrder; busi
           <strong>{formatBusinesses(order.participantCount)}</strong>
           <span className="tabular-nums">{formatQuantity(order.collectedQty, unit)}</span>
         </p>
-        <p className="mt-3 text-muted">Names and emails are shown only to businesses in the order. Delivery addresses stay private.</p>
+        <p className="mt-3 text-muted">Names and contacts are shown only to businesses in the order. Delivery addresses stay private.</p>
       </section>
     )
   }
@@ -111,7 +112,9 @@ export function OrderBusinesses({ order, businessName }: { order: ApiOrder; busi
             <span className="min-w-0 break-words">
               <strong>{buyer.businessName || 'A business'}</strong>
               {buyer.contactName && <span className="block text-muted">{buyer.contactName}</span>}
+              {buyer.description && <span className="mt-1 block whitespace-pre-line text-ink-soft">{buyer.description}</span>}
               {buyer.email && <a href={`mailto:${buyer.email}`} className="block break-all font-semibold text-accent-700">{buyer.email}</a>}
+              {buyer.phone && <a href={phoneLink(buyer.phone)} className="block font-semibold text-accent-700">{buyer.phone}</a>}
             </span>
             <span className="shrink-0 tabular-nums">{formatQuantity(buyer.quantity, unit)}</span>
           </li>
@@ -119,7 +122,7 @@ export function OrderBusinesses({ order, businessName }: { order: ApiOrder; busi
       </ul>
       <p className="mt-3 text-muted">
         {order.participantCount === 1 && (order.status === 'open' ? "You're the only business so far. " : "You're the only business in this order. ")}
-        Everyone who joins sees each other's name and email. Delivery addresses stay private.
+        Everyone who joins sees each other's name, contacts and business description. Delivery addresses stay private.
       </p>
     </section>
   )

@@ -49,12 +49,12 @@ func optionalUser(r *http.Request, users UserLookup, tokens *auth.Tokens) (domai
 	if err != nil || cookie.Value == "" {
 		return domain.User{}, false
 	}
-	userID, err := tokens.Parse(cookie.Value)
+	userID, issuedAt, err := tokens.Parse(cookie.Value)
 	if err != nil {
 		return domain.User{}, false
 	}
 	user, err := users.FindUserByID(r.Context(), userID)
-	if err != nil {
+	if err != nil || !user.SessionValid(issuedAt) {
 		return domain.User{}, false
 	}
 	return user, true
@@ -95,7 +95,7 @@ func authenticate(w http.ResponseWriter, r *http.Request, users UserLookup, toke
 		writeError(w, http.StatusUnauthorized, "Authentication required", nil)
 		return domain.User{}, false
 	}
-	userID, err := tokens.Parse(cookie.Value)
+	userID, issuedAt, err := tokens.Parse(cookie.Value)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "Authentication required", nil)
 		return domain.User{}, false
@@ -108,6 +108,10 @@ func authenticate(w http.ResponseWriter, r *http.Request, users UserLookup, toke
 	if err != nil {
 		slog.Error("load authenticated user", "error", err)
 		writeError(w, http.StatusInternalServerError, "Something went wrong", nil)
+		return domain.User{}, false
+	}
+	if !user.SessionValid(issuedAt) {
+		writeError(w, http.StatusUnauthorized, "Authentication required", nil)
 		return domain.User{}, false
 	}
 	return user, true

@@ -55,6 +55,8 @@ export type ApiUser = {
   region: string
   role: 'business' | 'admin' | 'supplier'
   supplierId: string | null
+  description?: string
+  phone?: string
   createdAt: string
 }
 
@@ -76,12 +78,16 @@ export type ApiParticipation = {
   buyerName?: string
   buyerContact?: string
   buyerEmail?: string
+  buyerPhone?: string
+  buyerAbout?: string
 }
 
 export type CoBuyer = {
   businessName: string
   contactName: string
   email: string
+  phone?: string
+  description?: string
   quantity: number
 }
 

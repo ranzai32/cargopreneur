@@ -936,7 +936,8 @@ func attachParticipants(ctx context.Context, db orderDB, orders []domain.Order) 
 		SELECT p.id, p.user_id, p.order_id, p.quantity, p.shipping_address, p.delivery_method, p.shipping_fee::float8,
 		       p.payment_status, p.delivery_status, p.receipt_status,
 		       p.refunded_amount::float8, p.receipt_auto_confirmed,
-		       COALESCE(u.business_name, ''), COALESCE(u.contact_name, ''), COALESCE(u.email, '')
+		       COALESCE(u.business_name, ''), COALESCE(u.contact_name, ''), COALESCE(u.email, ''),
+		       COALESCE(u.phone, ''), COALESCE(u.description, '')
 		FROM order_participations p
 		LEFT JOIN users u ON u.id = p.user_id
 		WHERE p.order_id = ANY($1)
@@ -949,7 +950,7 @@ func attachParticipants(ctx context.Context, db orderDB, orders []domain.Order) 
 	for rows.Next() {
 		var orderID uuid.UUID
 		var part domain.Participation
-		if err := rows.Scan(&part.ID, &part.UserID, &orderID, &part.Quantity, &part.ShippingAddress, &part.DeliveryMethod, &part.ShippingFee, &part.PaymentStatus, &part.DeliveryStatus, &part.ReceiptStatus, &part.RefundedAmount, &part.AutoReceived, &part.BuyerName, &part.BuyerContact, &part.BuyerEmail); err != nil {
+		if err := rows.Scan(&part.ID, &part.UserID, &orderID, &part.Quantity, &part.ShippingAddress, &part.DeliveryMethod, &part.ShippingFee, &part.PaymentStatus, &part.DeliveryStatus, &part.ReceiptStatus, &part.RefundedAmount, &part.AutoReceived, &part.BuyerName, &part.BuyerContact, &part.BuyerEmail, &part.BuyerPhone, &part.BuyerAbout); err != nil {
 			return nil, fmt.Errorf("scan participation: %w", err)
 		}
 		slot, ok := index[orderID]

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"cargoprener/backend/internal/auth"
 	"cargoprener/backend/internal/domain"
@@ -17,6 +18,7 @@ type UserStore interface {
 	CreateUser(ctx context.Context, input domain.NewUser) (domain.User, error)
 	FindUserByEmail(ctx context.Context, email string) (domain.User, error)
 	UpdateUser(ctx context.Context, id uuid.UUID, input domain.ProfileInput) (domain.User, error)
+	UpdatePassword(ctx context.Context, id uuid.UUID, hash string, changedAt time.Time) error
 }
 
 type Pinger interface {
@@ -151,6 +153,50 @@ func (h AuthHandler) UpdateMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, user.JSON())
+}
+
+// ChangePassword needs the current password. Every other session of the account
+// stops working; this one gets a new cookie.
+func (h AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
+	current, ok := userFrom(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "Authentication required", nil)
+		return
+	}
+	var input domain.PasswordInput
+	if err := decodeJSON(w, r, &input); err != nil {
+		return
+	}
+	if fieldErrors := input.Validate(); len(fieldErrors) > 0 {
+		writeValidation(w, fieldErrors)
+		return
+	}
+	// The signed-in user in the context carries no password hash, so load it.
+	stored, err := h.users.FindUserByID(r.Context(), current.ID)
+	if err != nil {
+		slog.Error("load user", "error", err)
+		writeError(w, http.StatusInternalServerError, "Something went wrong", nil)
+		return
+	}
+	if err := h.passwords.Compare(stored.PasswordHash, input.CurrentPassword); err != nil {
+		writeValidation(w, map[string]string{"currentPassword": "This is not your current password"})
+		return
+	}
+	hash, err := h.passwords.Hash(input.NewPassword)
+	if err != nil {
+		slog.Error("hash password", "error", err)
+		writeError(w, http.StatusInternalServerError, "Something went wrong", nil)
+		return
+	}
+	if err := h.users.UpdatePassword(r.Context(), current.ID, hash, time.Now()); err != nil {
+		slog.Error("update password", "error", err)
+		writeError(w, http.StatusInternalServerError, "Something went wrong", nil)
+		return
+	}
+	if !h.startSession(w, current.ID) {
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h AuthHandler) startSession(w http.ResponseWriter, userID uuid.UUID) bool {

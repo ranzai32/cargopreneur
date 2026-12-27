@@ -46,7 +46,8 @@ func (t *Tokens) Issue(userID uuid.UUID) (string, error) {
 	return signed, nil
 }
 
-func (t *Tokens) Parse(raw string) (uuid.UUID, error) {
+// Parse returns whose session this is and when it was issued.
+func (t *Tokens) Parse(raw string) (uuid.UUID, time.Time, error) {
 	claims := &jwt.RegisteredClaims{}
 	parsed, err := jwt.ParseWithClaims(raw, claims, func(token *jwt.Token) (any, error) {
 		if token.Method == nil || token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
@@ -54,12 +55,12 @@ func (t *Tokens) Parse(raw string) (uuid.UUID, error) {
 		}
 		return t.secret, nil
 	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithTimeFunc(t.now))
-	if err != nil || !parsed.Valid {
-		return uuid.Nil, ErrInvalidToken
+	if err != nil || !parsed.Valid || claims.IssuedAt == nil {
+		return uuid.Nil, time.Time{}, ErrInvalidToken
 	}
 	id, err := uuid.Parse(claims.Subject)
 	if err != nil {
-		return uuid.Nil, ErrInvalidToken
+		return uuid.Nil, time.Time{}, ErrInvalidToken
 	}
-	return id, nil
+	return id, claims.IssuedAt.Time, nil
 }

@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { AddressBook } from '../components/AddressBook'
 import { Button } from '../components/Button'
 import { Card } from '../components/Card'
 import { Container } from '../components/Container'
 import { PageHeader } from '../components/PageHeader'
 import { PageLayout } from '../components/PageLayout'
+import { PasswordForm } from '../components/PasswordForm'
 import { RegionField } from '../components/RegionField'
 import { TextField } from '../components/TextField'
 import { api } from '../lib/api'
@@ -32,7 +34,7 @@ export function AccountPage() {
   return (
     <PageLayout>
       <Container className="py-section">
-        <PageHeader title="My account" lede="Your business profile." />
+        <PageHeader title="My account" lede="Your business profile, delivery addresses and password." />
         {!ready && <p className="mt-8 text-ink-700">Loading…</p>}
         {ready && !user && (
           <Card className="mt-8 max-w-xl p-6">
@@ -44,8 +46,8 @@ export function AccountPage() {
           </Card>
         )}
         {ready && user && (
-          <div className="mt-8 grid gap-6 lg:grid-cols-[2fr_3fr]">
-            <Card className="p-6">
+          <div className="mt-8 grid gap-6 lg:grid-cols-2">
+            <Card className="self-start p-6">
               {editing ? (
                 <ProfileForm user={user} onDone={() => setEditing(false)} />
               ) : (
@@ -59,8 +61,12 @@ export function AccountPage() {
                       <p className="truncate text-sm text-ink-700">{user.email}</p>
                     </div>
                   </div>
+                  {user.description
+                    ? <p className="mt-5 whitespace-pre-line break-words text-ink-800">{user.description}</p>
+                    : <p className="mt-5 text-sm text-ink-700">Tell other businesses what you do. Add a short description in Edit profile.</p>}
                   <dl className="mt-6 grid gap-3 text-sm">
                     <ProfileRow label="Contact name" value={user.contactName} />
+                    <ProfileRow label="Phone" value={user.phone || 'Not added'} />
                     <ProfileRow label="Region" value={user.region} />
                     <ProfileRow label="Member since" value={new Date(user.createdAt).toLocaleDateString('en-US', { dateStyle: 'medium' })} />
                   </dl>
@@ -72,6 +78,8 @@ export function AccountPage() {
               )}
             </Card>
             {runsShop(user) ? <ShopOrders /> : <MyOrders />}
+            <AddressBook userId={user.id} />
+            <PasswordForm />
           </div>
         )}
       </Container>
@@ -140,6 +148,8 @@ function ProfileForm({ user, onDone }: { user: ApiUser; onDone: () => void }) {
     contactName: user.contactName,
     email: user.email,
     region: user.region,
+    description: user.description ?? '',
+    phone: user.phone ?? '',
   })
   const [message, setMessage] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
@@ -179,6 +189,25 @@ function ProfileForm({ user, onDone }: { user: ApiUser; onDone: () => void }) {
       <TextField id="contactName" label="Contact name" autoComplete="name" value={form.contactName} error={fieldErrors.contactName} onChange={(event) => update('contactName', event.target.value)} />
       <TextField id="email" label="Email" type="email" autoComplete="email" value={form.email} error={fieldErrors.email} onChange={(event) => update('email', event.target.value)} />
       <RegionField id="region" label="City and region" value={form.region} error={fieldErrors.region} onChange={(value) => update('region', value)} />
+      <TextField id="phone" label="Phone or WhatsApp (optional)" type="tel" autoComplete="tel" placeholder="+7 701 123 4567" value={form.phone} error={fieldErrors.phone} onChange={(event) => update('phone', event.target.value)} />
+      <label className="block" htmlFor="description">
+        <span className="text-sm font-semibold text-ink-900">About your business (optional)</span>
+        <textarea
+          id="description"
+          rows={4}
+          maxLength={500}
+          value={form.description}
+          placeholder="What you do and what you usually buy"
+          aria-invalid={Boolean(fieldErrors.description)}
+          aria-describedby="description-note"
+          className="mt-1.5 block w-full rounded-md border border-ink-300 bg-white px-3 py-2 text-base text-ink-900"
+          onChange={(event) => update('description', event.target.value)}
+        />
+        <span id="description-note" className={fieldErrors.description ? 'mt-1 block text-sm text-danger' : 'mt-1 block text-xs text-ink-600'}>
+          {fieldErrors.description || `${form.description?.length ?? 0} / 500`}
+        </span>
+      </label>
+      <p className="text-sm text-ink-700">Your phone and description are shown only to businesses in the same order, its supplier and CargoPrener admins.</p>
       <div className="flex flex-wrap gap-3">
         <Button type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save'}</Button>
         <Button variant="secondary" onClick={onDone} disabled={pending}>Cancel</Button>
