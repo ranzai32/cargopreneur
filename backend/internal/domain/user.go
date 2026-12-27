@@ -27,7 +27,18 @@ type User struct {
 	Region       string
 	Role         string
 	SupplierID   *uuid.UUID
+	Description  string
+	Phone        string
 	CreatedAt    time.Time
+	// PasswordChangedAt is nil until the first change. Sessions issued before
+	// it are no longer valid.
+	PasswordChangedAt *time.Time
+}
+
+// SessionValid reports whether a session issued at issuedAt still counts.
+// Tokens carry whole seconds, so the comparison does too.
+func (u User) SessionValid(issuedAt time.Time) bool {
+	return u.PasswordChangedAt == nil || issuedAt.Unix() >= u.PasswordChangedAt.Unix()
 }
 
 type NewUser struct {
@@ -47,6 +58,8 @@ type UserJSON struct {
 	Region       string     `json:"region"`
 	Role         string     `json:"role"`
 	SupplierID   *uuid.UUID `json:"supplierId"`
+	Description  string     `json:"description"`
+	Phone        string     `json:"phone"`
 	CreatedAt    time.Time  `json:"createdAt"`
 }
 
@@ -59,6 +72,8 @@ func (u User) JSON() UserJSON {
 		Region:       u.Region,
 		Role:         u.Role,
 		SupplierID:   u.SupplierID,
+		Description:  u.Description,
+		Phone:        u.Phone,
 		CreatedAt:    u.CreatedAt,
 	}
 }

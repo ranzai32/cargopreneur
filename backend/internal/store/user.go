@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"cargoprener/backend/internal/domain"
 
@@ -42,7 +43,7 @@ func (s *Store) CreateUser(ctx context.Context, input domain.NewUser) (domain.Us
 	row := s.pool.QueryRow(ctx, `
 		INSERT INTO users (business_name, contact_name, email, password_hash, region, role)
 		VALUES ($1, $2, $3, $4, $5, $6)
-		RETURNING id, business_name, contact_name, email, password_hash, region, role, supplier_id, created_at
+		RETURNING id, business_name, contact_name, email, password_hash, region, role, supplier_id, description, phone, created_at, password_changed_at
 	`, input.BusinessName, input.ContactName, input.Email, input.PasswordHash, input.Region, role)
 
 	user, err := scanUser(row)
@@ -58,7 +59,7 @@ func (s *Store) CreateUser(ctx context.Context, input domain.NewUser) (domain.Us
 
 func (s *Store) FindUserByEmail(ctx context.Context, email string) (domain.User, error) {
 	row := s.pool.QueryRow(ctx, `
-		SELECT id, business_name, contact_name, email, password_hash, region, role, supplier_id, created_at
+		SELECT id, business_name, contact_name, email, password_hash, region, role, supplier_id, description, phone, created_at, password_changed_at
 		FROM users
 		WHERE email = $1
 	`, email)
@@ -74,7 +75,7 @@ func (s *Store) FindUserByEmail(ctx context.Context, email string) (domain.User,
 
 func (s *Store) FindUserByID(ctx context.Context, id uuid.UUID) (domain.User, error) {
 	row := s.pool.QueryRow(ctx, `
-		SELECT id, business_name, contact_name, email, password_hash, region, role, supplier_id, created_at
+		SELECT id, business_name, contact_name, email, password_hash, region, role, supplier_id, description, phone, created_at, password_changed_at
 		FROM users
 		WHERE id = $1
 	`, id)
@@ -91,10 +92,11 @@ func (s *Store) FindUserByID(ctx context.Context, id uuid.UUID) (domain.User, er
 func (s *Store) UpdateUser(ctx context.Context, id uuid.UUID, input domain.ProfileInput) (domain.User, error) {
 	row := s.pool.QueryRow(ctx, `
 		UPDATE users
-		SET business_name = $2, contact_name = $3, email = $4, region = $5
+		SET business_name = $2, contact_name = $3, email = $4, region = $5,
+		    description = COALESCE($6, description), phone = COALESCE($7, phone)
 		WHERE id = $1
-		RETURNING id, business_name, contact_name, email, password_hash, region, role, supplier_id, created_at
-	`, id, input.BusinessName, input.ContactName, input.Email, input.Region)
+		RETURNING id, business_name, contact_name, email, password_hash, region, role, supplier_id, description, phone, created_at, password_changed_at
+	`, id, input.BusinessName, input.ContactName, input.Email, input.Region, input.Description, input.Phone)
 	user, err := scanUser(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.User{}, domain.ErrNotFound
@@ -107,6 +109,21 @@ func (s *Store) UpdateUser(ctx context.Context, id uuid.UUID, input domain.Profi
 		return domain.User{}, fmt.Errorf("update user: %w", err)
 	}
 	return user, nil
+}
+
+// UpdatePassword saves a new password hash. changedAt comes from the same clock
+// that dates session tokens, so older sessions can be told apart.
+func (s *Store) UpdatePassword(ctx context.Context, id uuid.UUID, hash string, changedAt time.Time) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE users SET password_hash = $2, password_changed_at = $3 WHERE id = $1
+	`, id, hash, changedAt)
+	if err != nil {
+		return fmt.Errorf("update password: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
 }
 
 func (s *Store) EnsureAdmin(ctx context.Context, email, password string, hash func(string) (string, error)) error {
@@ -151,7 +168,10 @@ func scanUser(row pgx.Row) (domain.User, error) {
 		&user.Region,
 		&user.Role,
 		&user.SupplierID,
+		&user.Description,
+		&user.Phone,
 		&user.CreatedAt,
+		&user.PasswordChangedAt,
 	)
 	return user, err
 }

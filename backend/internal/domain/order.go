@@ -106,6 +106,8 @@ type Participation struct {
 	BuyerName       string
 	BuyerContact    string
 	BuyerEmail      string
+	BuyerPhone      string
+	BuyerAbout      string
 }
 
 type ParticipationJSON struct {
@@ -122,6 +124,8 @@ type ParticipationJSON struct {
 	BuyerName       string    `json:"buyerName"`
 	BuyerContact    string    `json:"buyerContact"`
 	BuyerEmail      string    `json:"buyerEmail"`
+	BuyerPhone      string    `json:"buyerPhone"`
+	BuyerAbout      string    `json:"buyerAbout"`
 }
 
 type OrderJSON struct {
@@ -234,6 +238,8 @@ func (p Participation) JSON() ParticipationJSON {
 		BuyerName:       p.BuyerName,
 		BuyerContact:    p.BuyerContact,
 		BuyerEmail:      p.BuyerEmail,
+		BuyerPhone:      p.BuyerPhone,
+		BuyerAbout:      p.BuyerAbout,
 	}
 }
 
@@ -246,8 +252,8 @@ func (o Order) PublicJSON(viewerID *uuid.UUID) OrderJSON {
 	if viewerID == nil || o.YourQuantity == nil {
 		return encoded
 	}
-	// Businesses in the same order can reach each other: name, contact and
-	// email, never the delivery address.
+	// Businesses in the same order can reach each other: name, contact,
+	// email, phone and description, never the delivery address.
 	for _, part := range o.Participants {
 		if part.UserID == *viewerID {
 			continue
@@ -256,6 +262,8 @@ func (o Order) PublicJSON(viewerID *uuid.UUID) OrderJSON {
 			BusinessName: part.BuyerName,
 			ContactName:  part.BuyerContact,
 			Email:        part.BuyerEmail,
+			Phone:        part.BuyerPhone,
+			Description:  part.BuyerAbout,
 			Quantity:     part.Quantity,
 		})
 	}
@@ -267,6 +275,8 @@ type CoBuyerJSON struct {
 	BusinessName string `json:"businessName"`
 	ContactName  string `json:"contactName"`
 	Email        string `json:"email"`
+	Phone        string `json:"phone"`
+	Description  string `json:"description"`
 	Quantity     int    `json:"quantity"`
 }
 

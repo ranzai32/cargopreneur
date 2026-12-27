@@ -14,7 +14,7 @@ func TestIssueAndParse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := tokens.Parse(raw)
+	got, _, err := tokens.Parse(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,12 +31,12 @@ func TestParseRejectsTamperedAndExpired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tokens.Parse(raw + "x"); err == nil {
+	if _, _, err := tokens.Parse(raw + "x"); err == nil {
 		t.Fatal("expected tampered token to fail")
 	}
 
 	tokens.now = func() time.Time { return now.Add(2 * time.Hour) }
-	if _, err := tokens.Parse(raw); err == nil {
+	if _, _, err := tokens.Parse(raw); err == nil {
 		t.Fatal("expected expired token to fail")
 	}
 }

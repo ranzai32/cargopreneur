@@ -527,7 +527,7 @@ func assertOrderShape(t *testing.T, order map[string]any) {
 		return
 	}
 	part, ok := parts[0].(map[string]any)
-	if !ok || !sameStrings(mapKeys(part), []string{"autoReceived", "buyerContact", "buyerEmail", "buyerName", "deliveryMethod", "deliveryStatus", "id", "paymentStatus", "quantity", "receiptStatus", "refundedAmount", "shippingAddress", "shippingFee"}) {
+	if !ok || !sameStrings(mapKeys(part), []string{"autoReceived", "buyerAbout", "buyerContact", "buyerEmail", "buyerName", "buyerPhone", "deliveryMethod", "deliveryStatus", "id", "paymentStatus", "quantity", "receiptStatus", "refundedAmount", "shippingAddress", "shippingFee"}) {
 		t.Fatalf("participation = %#v", parts[0])
 	}
 }
@@ -1246,7 +1246,7 @@ func TestCoBuyersSeeEachOtherButNotOutsiders(t *testing.T) {
 		t.Fatalf("creator sees %#v", others)
 	}
 	other := others[0].(map[string]any)
-	if !sameStrings(mapKeys(other), []string{"businessName", "contactName", "email", "quantity"}) || intField(t, other, "quantity") != 20 ||
+	if !sameStrings(mapKeys(other), []string{"businessName", "contactName", "description", "email", "phone", "quantity"}) || intField(t, other, "quantity") != 20 ||
 		other["email"] != joinerUser.ID.String()[:8]+"@harbor.example" {
 		t.Fatalf("co-buyer = %#v", other)
 	}

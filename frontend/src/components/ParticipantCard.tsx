@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { deliveryChoice } from '../lib/delivery'
 import { cn, formatMoney, formatQuantity } from '../lib/format'
 import type { ApiParticipation } from '../types/catalog'
+import { phoneLink } from '../lib/contact'
 
 type Step = { label: string; done: boolean; note?: string }
 
@@ -50,6 +51,10 @@ export function ParticipantCard({
               )}
             </p>
           )}
+          {participant.buyerPhone && (
+            <a href={phoneLink(participant.buyerPhone)} className="mt-0.5 block text-sm font-semibold text-accent-800">{participant.buyerPhone}</a>
+          )}
+          {participant.buyerAbout && <p className="mt-1 whitespace-pre-line break-words text-sm text-ink-700">{participant.buyerAbout}</p>}
         </div>
         <span
           className={cn(

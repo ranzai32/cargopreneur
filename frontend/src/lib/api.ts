@@ -20,7 +20,7 @@ function resolveApiBase(configured: string) {
 
 export const exampleMode = import.meta.env.VITE_USE_MOCKS !== 'false'
 
-export type ProfileInput = Pick<ApiUser, 'businessName' | 'contactName' | 'email' | 'region'>
+export type ProfileInput = Pick<ApiUser, 'businessName' | 'contactName' | 'email' | 'region' | 'description' | 'phone'>
 
 export type SavedAddress = {
   id: string
@@ -52,6 +52,8 @@ export const api = {
     region: string
   }) => request<ApiUser>('/auth/register', { method: 'POST', body }),
   logout: () => request<void>('/auth/logout', { method: 'POST' }),
+  changePassword: (body: { currentPassword: string; newPassword: string }) =>
+    request<void>('/auth/me/password', { method: 'POST', body }),
   updateMe: (body: ProfileInput) => request<ApiUser>('/auth/me', { method: 'POST', body }),
   products: (filters: ProductFilters) => request<ProductPage>(`/products${queryString(filters)}`),
   product: (id: string) => request<ApiProduct>(`/products/${id}`),

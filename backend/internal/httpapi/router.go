@@ -76,6 +76,7 @@ func NewRouter(cfg RouterConfig) http.Handler {
 		r.Post("/logout", authHandler.Logout)
 		r.With(requireAuth(cfg.Users, cfg.Tokens)).Get("/me", authHandler.Me)
 		r.With(requireAuth(cfg.Users, cfg.Tokens)).Post("/me", authHandler.UpdateMe)
+		r.With(rateLimit(cfg.Limiter), requireAuth(cfg.Users, cfg.Tokens)).Post("/me/password", authHandler.ChangePassword)
 	})
 
 	if cfg.Catalog != nil {

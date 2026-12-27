@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -138,6 +139,82 @@ func TestUpdateProfile(t *testing.T) {
 	if me["businessName"] != "Harbor Goods" || me["region"] != "Detroit, MI" {
 		t.Fatalf("me = %#v", me)
 	}
+}
+
+func TestProfileDescriptionAndPhone(t *testing.T) {
+	router := testRouter(newFakeUsers())
+	_, rec := registerBody(t, router, map[string]string{
+		"businessName": "Harbor Shop", "contactName": "Ada Lopez", "email": "ada@harbor.example",
+		"password": "long-enough", "region": "Astana",
+	}, http.StatusCreated)
+	cookie := sessionCookieFrom(t, rec)
+	profile := map[string]string{
+		"businessName": "Harbor Shop", "contactName": "Ada Lopez", "email": "ada@harbor.example", "region": "Astana",
+		"description": "  Small bakery  ", "phone": "+7 701 123 4567",
+	}
+	saved, _ := request(t, router, http.MethodPost, "/auth/me", profile, cookie, http.StatusOK)
+	if saved["description"] != "Small bakery" || saved["phone"] != "+7 701 123 4567" {
+		t.Fatalf("saved = %#v", saved)
+	}
+
+	// An older page that does not know these fields must not erase them.
+	delete(profile, "description")
+	delete(profile, "phone")
+	kept, _ := request(t, router, http.MethodPost, "/auth/me", profile, cookie, http.StatusOK)
+	if kept["description"] != "Small bakery" || kept["phone"] != "+7 701 123 4567" {
+		t.Fatalf("kept = %#v", kept)
+	}
+
+	profile["description"] = strings.Repeat("я", 501)
+	profile["phone"] = "call me"
+	bad, _ := request(t, router, http.MethodPost, "/auth/me", profile, cookie, http.StatusUnprocessableEntity)
+	fields := bad["fieldErrors"].(map[string]any)
+	if fields["description"] == nil || fields["phone"] == nil {
+		t.Fatalf("bad = %#v", bad)
+	}
+
+	profile["description"], profile["phone"] = "", ""
+	cleared, _ := request(t, router, http.MethodPost, "/auth/me", profile, cookie, http.StatusOK)
+	if cleared["description"] != "" || cleared["phone"] != "" {
+		t.Fatalf("cleared = %#v", cleared)
+	}
+}
+
+func TestChangePasswordEndsOtherSessions(t *testing.T) {
+	users := newFakeUsers()
+	router := testRouter(users)
+	request(t, router, http.MethodPost, "/auth/me/password", map[string]string{}, nil, http.StatusUnauthorized)
+	_, rec := registerBody(t, router, map[string]string{
+		"businessName": "Harbor Shop", "contactName": "Ada Lopez", "email": "ada@harbor.example",
+		"password": "long-enough", "region": "Astana",
+	}, http.StatusCreated)
+	cookie := sessionCookieFrom(t, rec)
+
+	for _, tc := range []struct{ current, next, field string }{
+		{"wrong-password", "brand-new-one", "currentPassword"},
+		{"long-enough", "short", "newPassword"},
+		{"long-enough", "long-enough", "newPassword"},
+	} {
+		body, _ := request(t, router, http.MethodPost, "/auth/me/password", map[string]string{"currentPassword": tc.current, "newPassword": tc.next}, cookie, http.StatusUnprocessableEntity)
+		if body["fieldErrors"].(map[string]any)[tc.field] == nil {
+			t.Fatalf("%+v: %#v", tc, body)
+		}
+	}
+
+	_, changed := request(t, router, http.MethodPost, "/auth/me/password", map[string]string{"currentPassword": "long-enough", "newPassword": "brand-new-one"}, cookie, http.StatusNoContent)
+	request(t, router, http.MethodGet, "/auth/me", nil, sessionCookieFrom(t, changed), http.StatusOK)
+	request(t, router, http.MethodPost, "/auth/login", map[string]string{"email": "ada@harbor.example", "password": "long-enough"}, nil, http.StatusUnauthorized)
+	request(t, router, http.MethodPost, "/auth/login", map[string]string{"email": "ada@harbor.example", "password": "brand-new-one"}, nil, http.StatusOK)
+
+	// Tokens carry whole seconds, so move the change ahead instead of sleeping.
+	user, err := users.FindUserByEmail(context.Background(), "ada@harbor.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := users.UpdatePassword(context.Background(), user.ID, user.PasswordHash, time.Now().Add(2*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	request(t, router, http.MethodGet, "/auth/me", nil, cookie, http.StatusUnauthorized)
 }
 
 func TestLoginHidesWhichFieldFailed(t *testing.T) {
@@ -309,9 +386,29 @@ func (f *fakeUsers) UpdateUser(_ context.Context, id uuid.UUID, input domain.Pro
 	user.ContactName = input.ContactName
 	user.Email = input.Email
 	user.Region = input.Region
+	if input.Description != nil {
+		user.Description = *input.Description
+	}
+	if input.Phone != nil {
+		user.Phone = *input.Phone
+	}
 	f.byEmail[user.Email] = user
 	f.byID[user.ID] = user
 	return user, nil
+}
+
+func (f *fakeUsers) UpdatePassword(_ context.Context, id uuid.UUID, hash string, changedAt time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	user, ok := f.byID[id]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	user.PasswordHash = hash
+	user.PasswordChangedAt = &changedAt
+	f.byEmail[user.Email] = user
+	f.byID[id] = user
+	return nil
 }
 
 func testRouter(users *fakeUsers) http.Handler {
