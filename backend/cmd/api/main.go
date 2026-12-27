@@ -12,6 +12,7 @@ import (
 
 	"cargoprener/backend/internal/auth"
 	"cargoprener/backend/internal/config"
+	"cargoprener/backend/internal/demo"
 	"cargoprener/backend/internal/httpapi"
 	"cargoprener/backend/internal/store"
 )
@@ -49,6 +50,11 @@ func main() {
 	if err := db.EnsureAdmin(ctx, cfg.AdminEmail, cfg.AdminPassword, passwords.Hash); err != nil {
 		slog.Error("admin seed", "error", err)
 		os.Exit(1)
+	}
+
+	// Missing demo photos are not worth refusing to start for.
+	if err := demo.CopyPhotos(cfg.UploadDir); err != nil {
+		slog.Error("demo photos", "error", err)
 	}
 
 	go confirmOverdueReceipts(ctx, db)

@@ -1,0 +1,30 @@
+-- Products that already have orders stay: the orders refer to them.
+DELETE FROM products
+WHERE id IN (
+    '77777777-7777-4777-8777-777777777711',
+    '77777777-7777-4777-8777-777777777712',
+    '77777777-7777-4777-8777-777777777713',
+    '77777777-7777-4777-8777-777777777714',
+    '77777777-7777-4777-8777-777777777715',
+    '77777777-7777-4777-8777-777777777716',
+    '77777777-7777-4777-8777-777777777717',
+    '77777777-7777-4777-8777-777777777718',
+    '77777777-7777-4777-8777-777777777719',
+    '77777777-7777-4777-8777-777777777720',
+    '77777777-7777-4777-8777-777777777721',
+    '77777777-7777-4777-8777-777777777722'
+)
+AND NOT EXISTS (SELECT 1 FROM orders WHERE orders.product_id = products.id);
+
+UPDATE products SET image_url = NULL
+WHERE image_url IN (
+    '/uploads/aced271071ea73a20066cff0e1e54caf.jpg',
+    '/uploads/826dc6cbd92324beb72a495ed204e638.jpg',
+    '/uploads/9bef0554dd53047ed73a0df31a9d4858.jpg',
+    '/uploads/28a150fb30870c4c2c8b36251af04013.jpg',
+    '/uploads/85ad059f97dba2b469611259a77faa6c.jpg',
+    '/uploads/7fcc5fefe5822ce8f2fd652f3f9bd14d.jpg',
+    '/uploads/8ad93b8bd83d04eae6289bd81d018172.jpg',
+    '/uploads/4b96943a8dea55445c607945aa28c4a6.jpg',
+    '/uploads/20fc601892c9cd9065a5644c1ea5bae6.jpg'
+);
